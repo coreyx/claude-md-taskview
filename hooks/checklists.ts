@@ -1,8 +1,9 @@
 import { countChecklistItems } from '../core/checklist';
 import { frontmatterName, isTasklist, isTasklistOptOut, readFrontmatter } from '../core/frontmatter';
 import type { StateTemplate } from '../core/templates';
-import { join } from './discover';
-import type { Disk } from './discover';
+import { SKIPPED_FOLDERS, join, pathKey, specPatternPrefix } from './discover';
+import type { DiscoveredSpec, Disk } from './discover';
+import type { Settings } from './settings';
 
 /** The file calls the checklist search needs, as closures over `$.fs` (see Disk). */
 export interface ChecklistDisk extends Disk {
@@ -86,4 +87,83 @@ export async function inspectFile(
     taskCount,
     mtimeMs: stat.mtimeMs,
   };
+}
+
+/** What a checklist search found, and whether it stopped at the file limit before looking everywhere. */
+export interface ScanResult {
+  files: CandidateFile[];
+  isCapped: boolean;
+}
+
+/**
+ * Whether the checklist search leaves a folder alone wherever it meets it: dependencies and build output,
+ * and any folder whose name starts with `.`, whose checklists are PR templates and tool instructions, not
+ * task lists, and which can be large (`.venv`, `.cache`).
+ */
+export function isSkippedFolderName(name: string): boolean {
+  return name.startsWith('.') || SKIPPED_FOLDERS.has(name);
+}
+
+/**
+ * Finds the Markdown files below `base` that hold a checklist, outside the spec folders.
+ *
+ * `$.fs` cannot search, so this walks breadth-first with `list`, nearest folders first, which keeps the
+ * file limit from being spent deep in one corner. It leaves out the folders `isSkippedFolderName` names,
+ * the spec pattern's fixed part (`spec` for `spec/*`) and every spec folder discovery found, and the task
+ * files themselves. Links are not followed, so a link loop cannot hold the walk.
+ *
+ * @param disk Lists, stats and reads paths relative to the project root, or absolute.
+ * @param settings The search limits and the spec pattern.
+ * @param template The active state template.
+ * @param base Where to start; the candidates' paths are relative to it.
+ * @param specs The task files discovery found, whose folders are left out.
+ * @returns The candidates sorted by path, and whether the file limit cut the search short.
+ */
+export async function scanChecklistFiles(
+  disk: ChecklistDisk,
+  settings: Pick<Settings, 'specPathPattern' | 'checklistScanDepth' | 'checklistScanMaxFiles'>,
+  template: StateTemplate,
+  base: ScanBase,
+  specs: readonly DiscoveredSpec[]
+): Promise<ScanResult> {
+  const prefix = specPatternPrefix(settings.specPathPattern);
+  const skippedFolders = new Set(specs.map((spec) => pathKey(spec.folderPath)));
+  if (prefix !== '') skippedFolders.add(pathKey(join(base.folder, prefix)));
+  const taskFiles = new Set(specs.map((spec) => pathKey(spec.taskFilePath)));
+
+  const files: CandidateFile[] = [];
+  let looked = 0;
+  let isCapped = false;
+  // The folders at the current depth, relative to the base ('' for the base itself).
+  let level: string[] = [''];
+  for (let depth = 0; level.length > 0 && !isCapped; depth++) {
+    const next: string[] = [];
+    for (const folder of level) {
+      const entries = await disk.list(folder === '' ? base.folder : join(base.folder, folder)).catch(() => []);
+      const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of sorted) {
+        const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
+        const full = join(base.folder, path);
+        if (entry.kind === 'dir') {
+          if (depth < settings.checklistScanDepth && !isSkippedFolderName(entry.name) && !skippedFolders.has(pathKey(full))) {
+            next.push(path);
+          }
+          continue;
+        }
+        if (entry.kind !== 'file' || !/\.md$/i.test(entry.name) || taskFiles.has(pathKey(full))) continue;
+
+        if (looked >= settings.checklistScanMaxFiles) {
+          isCapped = true;
+          break;
+        }
+        looked++;
+        const candidate = await inspectFile(disk, base, path, template);
+        if (candidate !== undefined) files.push(candidate);
+      }
+      if (isCapped) break;
+    }
+    level = next;
+  }
+
+  return { files: files.sort((a, b) => a.path.localeCompare(b.path)), isCapped };
 }
