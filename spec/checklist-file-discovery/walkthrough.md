@@ -2,7 +2,7 @@
 
 The pane now finds the Markdown files outside the spec folders that hold a checklist, and lists them on a new Other files screen (`o`). There, each file can be switched on to show as a group after the spec groups, and its group name is picked from a dropdown of four sources. A file whose frontmatter says `tasklist: true` is switched on by itself. The parser now skips a file's frontmatter, in spec files too.
 
-Every automated check passes. The manual steps below have not been run yet. A spike checked the dropdown by hand in the terminal before the plan was approved.
+Every automated check passes. The owner ran manual steps 1 to 5 in the terminal and they passed; steps 6 to 10 have not been run. A spike checked the dropdown by hand in the terminal before the plan was approved.
 
 ## What Was Implemented
 
@@ -111,6 +111,8 @@ Run from the branch with `claude --plugin-dir .`, in a folder with spec folders.
 10. Delete `docs/try.md`. Within a few seconds its group is gone from the tree and its row from the Other files screen.
 
 Remove `docs/try.md` and `scratch/notes.md` afterwards.
+
+Result (2026-11-12): steps 1 to 5 passed in the terminal, from the branch with `claude --plugin-dir .`. Steps 6 to 10 were not run. During step 1, a file whose items were all `[/]` was not listed: that copy of the mod read its settings from the `md-taskview@inline` key, where the template was still Standard (GFM), which has no `[/]` state. That is as designed, and the README now says that the template decides which files are found.
 
 ## Follow-ups
 - **The extension's side.** Its plan for the same feature is approved, with the same sources, order and defaults, and implementation has not started. Once it lands, port its `src/parser/Frontmatter.ts` and `src/parser/ChecklistCount.ts` changes, or check they match, and remove the frontmatter entry from `UPSTREAM.md`'s known differences.
