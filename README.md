@@ -80,7 +80,8 @@ tasklist: true
 
 What the search looks at:
 
-- Only items in a state the active template knows count as a checklist, and checklists inside fenced code blocks or frontmatter do not, so a README with an example is not listed.
+- Only items in a state the active template knows count as a checklist, so `stateTemplate` decides which files are found. Under the default **Standard (GFM)** template only `[ ]` and `[x]` count: a file whose items are all in progress (`[/]`) is listed only under **Obsidian Tasks**. A copy loaded with `--plugin-dir` keeps its settings under its own key (see Settings), so set the template there too.
+- Checklists inside fenced code blocks or frontmatter do not count, so a README with an example is not listed.
 - The search starts in the folder the spec groups come from, and goes up to `checklistScanDepth` folders deep, stopping after `checklistScanMaxFiles` Markdown files.
 - It leaves out the spec folders, `node_modules`, `dist`, any folder whose name starts with `.` (`.github`, `.venv` and the like), files over 1 MiB and, with `skipGitIgnoredFiles` on, what git ignores.
 - It runs when the session starts, on Refresh, when the Other files screen opens and on Rescan. A Markdown file Claude writes or edits is checked at once.
