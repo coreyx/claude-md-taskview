@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Checklist files outside the spec folders:** the pane finds the project's other Markdown files that hold a checklist and lists them on a new **Other files** screen (`o`). A file switched on there shows as a group after the spec groups, under an "Other files" line, with toggling, counts, milestones and live sync. Its group name is picked from a dropdown of its frontmatter `title` (or `name`), its file name when no other file shares it, its folder and file name, or its folder. Choices are kept per project.
+- **`tasklist: true` in a file's frontmatter switches it on by itself**, so tools can write task lists that show up unasked. `tasklist: false` keeps a file off the list.
+- **Settings:** `autoEnableTasklistFiles` (default on), `checklistScanDepth` (6), `checklistScanMaxFiles` (2000), `skipGitIgnoredFiles` (off) and `showOtherFilesDivider` (on).
+
 ### Changed
+- **A checkbox inside a file's frontmatter is no longer a task**, in spec files as well.
 - **Breaking: Hide completed answers `h`, not `f`.** Every toolbar hotkey is now the first letter of its button's label: `r` Refresh, `h` Hide completed, `e` Expand all, `c` Collapse all. `f` no longer does anything.
 
 ## [0.7.0] - 2026-10-26
