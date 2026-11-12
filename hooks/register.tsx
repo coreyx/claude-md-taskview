@@ -638,12 +638,14 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column" width={columns}>
+        {/* Each hotkey is the first letter of its button's label, so the keys can be read off the toolbar.
+            A label that flips keeps the key of its first form. */}
         <Box columnGap={2} flexWrap="wrap">
           <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => void refresh(hostOf($), session)} />
           <Button
             key="filter"
             plain
-            hotkey="f"
+            hotkey="h"
             label={isHiding ? 'Show completed' : 'Hide completed'}
             onPress={() => void toggleHideCompleted($, mod)}
           />
