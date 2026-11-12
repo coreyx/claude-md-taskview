@@ -167,3 +167,36 @@ export async function scanChecklistFiles(
 
   return { files: files.sort((a, b) => a.path.localeCompare(b.path)), isCapped };
 }
+
+/** Runs `git` with arguments and standard input in the scan base, as `$.process.run` reports it. */
+export type RunGit = (args: string[], stdin: string) => Promise<{ exitCode: number; stdout: string }>;
+
+/** What the Other files screen says when git could not be asked which files it ignores. */
+export const GIT_IGNORE_FAILED_NOTE = 'Could not ask git which files are ignored; showing all';
+
+/**
+ * Drops the paths git ignores, by `git check-ignore --stdin`, run in the scan base.
+ *
+ * check-ignore exits 0 when it printed ignored paths and 1 when none are ignored. Anything else (no git,
+ * not a repository, a timeout) keeps every path, with a note, so the setting never hides files because git
+ * failed.
+ *
+ * @param paths Relative to the scan base, with `/` separators.
+ * @returns The paths git does not ignore, in the order given, and a note when git could not be asked.
+ */
+export async function filterGitIgnored(paths: string[], runGit: RunGit): Promise<{ paths: string[]; note: string | null }> {
+  if (paths.length === 0) return { paths, note: null };
+
+  const ran = await runGit(['check-ignore', '--stdin'], `${paths.join('\n')}\n`).catch(() => undefined);
+  if (ran?.exitCode === 1) return { paths, note: null };
+  if (ran?.exitCode !== 0) return { paths, note: GIT_IGNORE_FAILED_NOTE };
+
+  // git echoes each ignored path as it was given; a Windows build may hand back backslashes.
+  const ignored = new Set(
+    ran.stdout
+      .split('\n')
+      .map((line) => line.replace(/\r$/, '').replace(/\\/g, '/'))
+      .filter((line) => line !== '')
+  );
+  return { paths: paths.filter((path) => !ignored.has(path)), note: null };
+}
