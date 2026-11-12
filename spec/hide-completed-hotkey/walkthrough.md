@@ -2,7 +2,7 @@
 
 The toolbar's Hide completed button now answers `h` instead of `f`, so every toolbar hotkey is the first letter of its button's label: `r` Refresh, `h` Hide completed, `e` Expand all, `c` Collapse all. `f` no longer does anything, and this ships as a breaking change.
 
-All automated checks pass. The manual steps below have not been run yet.
+All automated checks pass. The owner ran the manual steps in the terminal and they passed. The Desktop Code tab was not checked.
 
 ## What Was Implemented
 
@@ -31,6 +31,8 @@ All automated checks pass. The manual steps below have not been run yet.
 2. Press `h`. Completed tasks disappear and the button reads "Show completed". Press `h` again: they come back.
 3. Press `f`. Nothing happens.
 4. Repeat steps 1 and 2 in the Desktop Code tab.
+
+Result: steps 1 to 3 passed in Claude Code in the terminal, run from the branch with `claude --plugin-dir .`. Step 4 was skipped, because the owner doesn't use the pane in the Desktop Code tab. The automated test covers the Desktop surface.
 
 ## Follow-ups
 
