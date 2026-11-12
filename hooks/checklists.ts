@@ -200,3 +200,89 @@ export async function filterGitIgnored(paths: string[], runGit: RunGit): Promise
   );
   return { paths: paths.filter((path) => !ignored.has(path)), note: null };
 }
+
+/**
+ * Where a checklist file's group name comes from: its frontmatter, its file name, its folder and file name
+ * together, or its folder. Saved per file, rather than the name, so a changed title shows up in the tree.
+ */
+export type NameSource = 'prop' | 'file' | 'dir-file' | 'dir';
+
+/** The sources a saved choice may name; anything else read back from the store is ignored. */
+export const NAME_SOURCES: readonly NameSource[] = ['prop', 'file', 'dir-file', 'dir'];
+
+/** One name a checklist file's group can take: where it comes from, the name, and how the source reads. */
+export interface NameOption {
+  source: NameSource;
+  name: string;
+  /** `title` or `name` (whichever field gave it), `file name`, `folder and file name` or `folder`. */
+  label: string;
+}
+
+/** A checklist file as the Other files screen lists it, with the choices that apply to it worked out. */
+export interface ChecklistEntry {
+  /** Relative to the scan base, with `/` separators. */
+  path: string;
+  /** The group name the effective source gives. */
+  name: string;
+  taskCount: number;
+  /** Whether its group is shown in the tree. */
+  enabled: boolean;
+  /** The source the name comes from now. */
+  source: NameSource;
+  /** Every name it can take, in the order the screen offers them. */
+  options: NameOption[];
+}
+
+/** What the person chose for one file, as kept in `$.store`; a field left out was never chosen. */
+export interface SavedChoice {
+  enabled?: boolean;
+  source?: NameSource;
+}
+
+/**
+ * Works out, for each candidate, the names it can take, which one it has, and whether it is on.
+ *
+ * A file name is offered only when no other file found shares it, compared without regard to case, among
+ * all the candidates, not only those switched on: otherwise switching one on would rename another. The
+ * folder and file name, and the folder, are always offered. A saved source no longer offered falls back to
+ * the default: the frontmatter name, else the file name, else the folder and file name. A file is on when
+ * the person said so, else when its frontmatter says `tasklist: true` and the setting allows that.
+ *
+ * @param files The candidates, in the order to list them.
+ * @param saved The person's choices, by path.
+ */
+export function resolveEntries(
+  files: readonly CandidateFile[],
+  saved: Readonly<Record<string, SavedChoice>>,
+  settings: Pick<Settings, 'autoEnableTasklistFiles'>
+): ChecklistEntry[] {
+  const fileNameCounts = new Map<string, number>();
+  for (const file of files) {
+    const key = file.fileName.toLowerCase();
+    fileNameCounts.set(key, (fileNameCounts.get(key) ?? 0) + 1);
+  }
+
+  return files.map((file) => {
+    const options: NameOption[] = [];
+    if (file.propName !== undefined) options.push({ source: 'prop', name: file.propName, label: file.propKey ?? 'title' });
+    if (fileNameCounts.get(file.fileName.toLowerCase()) === 1) {
+      options.push({ source: 'file', name: file.fileName, label: 'file name' });
+    }
+    options.push({ source: 'dir-file', name: `${file.dirName}/${file.fileName}`, label: 'folder and file name' });
+    options.push({ source: 'dir', name: file.dirName, label: 'folder' });
+
+    const choice = saved[file.path] ?? {};
+    const chosen = options.find((option) => option.source === choice.source);
+    // The options are built in the default's order of preference, and the last two are always there.
+    const effective = chosen ?? options.find((option) => option.source !== 'dir') ?? options[0];
+
+    return {
+      path: file.path,
+      name: effective?.name ?? file.dirName,
+      taskCount: file.taskCount,
+      enabled: choice.enabled ?? (settings.autoEnableTasklistFiles && file.isTasklist),
+      source: effective?.source ?? 'dir',
+      options,
+    };
+  });
+}
