@@ -3,6 +3,7 @@ import { isPlanFile, toPlanTaskSection } from '../core/plan';
 import type { StateTemplate } from '../core/templates';
 import { OBSIDIAN_TEMPLATE, STANDARD_TEMPLATE, parseJsonc, validateTemplate } from '../core/templates';
 import type { SpecGroup } from '../core/types';
+import { filterGitIgnored, resolveEntries, scanChecklistFiles } from './checklists';
 import type { CandidateFile, ChecklistEntry, SavedChoice } from './checklists';
 import { discover, pathKey } from './discover';
 import type { DiscoveredSpec, Disk } from './discover';
@@ -226,12 +227,88 @@ export async function refresh(host: Host, session: Session): Promise<void> {
 
     session.specs = specs;
     session.isFromRoot = source === null && specs.length > 0;
+    session.source = source;
     await host.setGroups(parsed);
     await host.setSource(source);
     await showError(host, session, null);
+
+    // The checklist files belong to the folder the specs come from, so a move to another folder searches
+    // that one. Before the first search there is nothing to replace; the session's start runs that one.
+    if (session.scanBase !== null && pathKey(session.scanBase) !== pathKey(source ?? '.')) {
+      await rescan(host, session);
+    }
   } catch (failure) {
     await showError(host, session, `Could not read the task files: ${describe(failure)}`);
   }
+}
+
+/** The name a scan base gives a checklist file found directly in it, when the root's own name is unknown. */
+const UNNAMED_ROOT = 'project';
+
+/**
+ * Searches for checklist files outside the spec folders, below the folder the spec groups came from, and
+ * shows what it found.
+ *
+ * Not part of the poll, because a walk of the project costs far more than a stat: it runs when the session
+ * starts, on Refresh, when the Other files screen opens, on its Rescan, and when the spec groups move to
+ * another folder. A call while a search runs is folded into one more search after it, so a burst of calls
+ * never runs searches side by side.
+ */
+export async function rescan(host: Host, session: Session): Promise<void> {
+  if (session.isScanning) {
+    session.isRescanQueued = true;
+    return;
+  }
+  session.isScanning = true;
+  await host.setScanning(true);
+
+  try {
+    do {
+      session.isRescanQueued = false;
+      const { settings } = session;
+      const folder = session.source ?? '.';
+      const name = folder === '.' ? ((await host.rootName()) ?? UNNAMED_ROOT) : (folder.split('/').at(-1) ?? folder);
+
+      const found = await scanChecklistFiles(host, settings, session.template, { folder, name }, session.specs);
+      let files = found.files;
+      let note = found.isCapped
+        ? `Stopped after ${settings.checklistScanMaxFiles} Markdown files (the Checklist search limit setting)`
+        : null;
+      if (settings.skipGitIgnoredFiles) {
+        const kept = await filterGitIgnored(
+          files.map((file) => file.path),
+          (args, stdin) => host.runGit(folder, args, stdin)
+        );
+        const keptPaths = new Set(kept.paths);
+        files = files.filter((file) => keptPaths.has(file.path));
+        note = kept.note ?? note;
+      }
+
+      session.candidates = files;
+      session.scanNote = note;
+      session.scanBase = folder;
+    } while (session.isRescanQueued);
+  } catch (failure) {
+    await showError(host, session, `Could not search for checklist files: ${describe(failure)}`);
+  } finally {
+    session.isScanning = false;
+    await host.setScanning(false);
+  }
+
+  await publishEntries(host, session);
+  await refresh(host, session);
+}
+
+/**
+ * Works out the Other files list from the last search and the person's saved choices, and shows it.
+ *
+ * @returns The entries, for the caller to build the switched-on groups from.
+ */
+export async function publishEntries(host: Host, session: Session): Promise<ChecklistEntry[]> {
+  const saved = session.scanBase === null ? {} : await host.loadChoices(session.scanBase);
+  const entries = resolveEntries(session.candidates, saved, session.settings);
+  await host.setEntries(entries, session.scanNote);
+  return entries;
 }
 
 /**
