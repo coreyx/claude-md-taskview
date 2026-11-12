@@ -674,6 +674,14 @@ export const register: Register = (on, options) => {
         ];
       }
 
+      if (row.kind === 'divider') {
+        return (
+          <Box key={`r-${row.key}`}>
+            <Text dimColor>{fit(row.label, 0)}</Text>
+          </Box>
+        );
+      }
+
       const chevron = row.isCollapsed ? '▸ ' : '▾ ';
       const flag = row.kind === 'heading' && row.isMilestone ? (row.isComplete ? '⚑ ' : '⚐ ') : '';
       const count = row.count === '' ? '' : ` ${row.count}`;

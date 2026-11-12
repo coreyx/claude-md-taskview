@@ -49,13 +49,22 @@ export interface TaskRow extends RowBase {
   isAnimated: boolean;
 }
 
-export type Row = GroupRow | HeadingRow | TaskRow;
+/** The line drawn between the spec groups and the groups of checklist files from elsewhere. */
+export interface DividerRow extends RowBase {
+  kind: 'divider';
+  label: string;
+}
+
+export type Row = GroupRow | HeadingRow | TaskRow | DividerRow;
 
 export interface RowOptions {
   collapsed: ReadonlySet<string>;
   hideCompleted: boolean;
   template: StateTemplate;
-  settings: Pick<Settings, 'showProgressCount' | 'useH1AsGroupName' | 'milestoneKeywords' | 'strikeThroughCompleted'>;
+  settings: Pick<
+    Settings,
+    'showProgressCount' | 'useH1AsGroupName' | 'milestoneKeywords' | 'strikeThroughCompleted' | 'showOtherFilesDivider'
+  >;
 }
 
 // The extension names VS Code codicons and theme colours; the pane draws text, so each maps to a glyph and a theme key.
@@ -83,18 +92,31 @@ const THEME_KEY_BY_COLOR: Record<string, string> = {
  * leaving out what a collapsed parent or the "hide completed" filter hides.
  *
  * Filtering never changes a count: counts come from the parse.
+ *
+ * The groups of checklist files from outside the spec folders follow the spec groups, under an
+ * "Other files" divider when the setting asks for one. Their indices carry on from the spec groups', so a
+ * row's key names its group in `[...groups, ...otherGroups]`, which is what `findTask` is handed.
+ *
+ * @param groups The spec groups.
+ * @param otherGroups The groups of the checklist files that are switched on.
  */
-export function buildRows(groups: readonly SpecGroup[], options: RowOptions): Row[] {
+export function buildRows(groups: readonly SpecGroup[], options: RowOptions, otherGroups: readonly SpecGroup[] = []): Row[] {
   const rows: Row[] = [];
 
-  groups.forEach((group, groupIndex) => {
+  [...groups, ...otherGroups].forEach((group, groupIndex) => {
+    const isOther = groupIndex >= groups.length;
+    if (groupIndex === groups.length && options.settings.showOtherFilesDivider) {
+      rows.push({ kind: 'divider', key: 'other-files', id: 'other-files', depth: 0, label: 'Other files' });
+    }
+
     const isCollapsed = options.collapsed.has(group.id);
     rows.push({
       kind: 'group',
       key: `g-${groupIndex}`,
       id: group.id,
       depth: 0,
-      title: groupTitle(group, options),
+      // A checklist file's name was picked on the Other files screen, so its H1 does not replace it.
+      title: isOther ? group.name : groupTitle(group, options),
       count: countText(group.stats, options, true),
       isCollapsed,
     });
@@ -147,15 +169,15 @@ export function stateGlyph(state: StateDefinition): string {
   return GLYPH_BY_ICON[state.icon] ?? (state.char.trim() || '•');
 }
 
-/** Ids of everything that can collapse: every spec group and heading. */
-export function collapsibleIds(groups: readonly SpecGroup[]): string[] {
+/** Ids of everything that can collapse: every group, spec or other, and every heading in them. */
+export function collapsibleIds(groups: readonly SpecGroup[], otherGroups: readonly SpecGroup[] = []): string[] {
   const ids: string[] = [];
   const visit = (heading: HeadingNode): void => {
     ids.push(heading.id);
     heading.children.forEach(visit);
   };
 
-  for (const group of groups) {
+  for (const group of [...groups, ...otherGroups]) {
     ids.push(group.id);
     group.headings.forEach(visit);
   }

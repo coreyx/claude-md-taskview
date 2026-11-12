@@ -133,7 +133,7 @@ Decided on 2026-11-12, after the spike:
   `ChecklistEntry` and `NameSource` are repeated in the file, as the contract requires, with `Same<>` checks against `hooks/checklists.ts` in `register.tsx`.
 
 #### [MODIFY] `hooks/rows.ts`
-- [ ] **TASK-19:** `buildRows` takes `otherGroups` and `showOtherFilesDivider`. After the spec groups' rows it emits a `DividerRow` (`{ kind: 'divider', key: 'other-files', label: 'Other files' }`) when the setting is on and there are other groups, then their rows. `collapsibleIds` takes both lists, so Expand all and Collapse all cover them.
+- [x] **TASK-19:** `buildRows` takes `otherGroups` and `showOtherFilesDivider`. After the spec groups' rows it emits a `DividerRow` (`{ kind: 'divider', key: 'other-files', label: 'Other files' }`) when the setting is on and there are other groups, then their rows. `collapsibleIds` takes both lists, so Expand all and Collapse all cover them.
 
 #### [MODIFY] `hooks/register.tsx`
 - [x] **TASK-20:** Add atoms for the new state. Add top-level `loadChoices($, base)` and `saveChoice($, base, path, change)` over `$.store` key `checklistChoices:<pathKey(base)>`, holding `{ [path]: { enabled?: boolean; source?: NameSource } }`. A saved source that is not a `NameSource` is ignored. Add `runGit` over `$.process.run(['git', ...args], { cwd: base, stdin })`, and wire all of these into `hostOf`.
