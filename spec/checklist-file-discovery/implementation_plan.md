@@ -123,7 +123,7 @@ Decided on 2026-11-12, after the spike:
 ### 5. The pane
 
 #### [MODIFY] `types/index.d.ts`
-- [ ] **TASK-18:** Add to `PluginState['md-taskview']`:
+- [x] **TASK-18:** Add to `PluginState['md-taskview']`:
   - `otherGroups: SpecGroup[]`;
   - `view: 'tree' | 'files'`;
   - `checklistFiles: ChecklistEntry[]`, where an entry is `{ path, name, taskCount, enabled, source, options }` and `options` is the `{ source, name }[]` from TASK-13;

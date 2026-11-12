@@ -4,7 +4,8 @@ import type { Elements, EngineInterface, Register, RenderElement, RenderSurface 
 import { replaceStateChar } from '../core/mutate';
 import { getNextState } from '../core/templates';
 import type { SpecGroup, TaskNode } from '../core/types';
-import type { SpecGroup as ContractSpecGroup } from '../types';
+import type { ChecklistEntry as ContractChecklistEntry, NameSource as ContractNameSource, SpecGroup as ContractSpecGroup } from '../types';
+import type { ChecklistEntry, NameSource } from './checklists';
 import { foldersUpward } from './discover';
 import { buildRows, collapsibleIds, findTask, stateGlyph } from './rows';
 import type { Row, TaskRow } from './rows';
@@ -15,6 +16,8 @@ import type { Host, Session } from './sync';
 // types/index.d.ts has to repeat core's types; this line stops compiling if one changes without the other.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 export const contractMatchesCore: Same<SpecGroup, ContractSpecGroup> = true;
+export const contractMatchesChecklists: Same<ChecklistEntry, ContractChecklistEntry> = true;
+export const contractMatchesNameSource: Same<NameSource, ContractNameSource> = true;
 
 const PANE = 'md-tasks';
 const COMMAND = 'md-tasks';

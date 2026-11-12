@@ -56,11 +56,41 @@ export interface SpecGroup {
   h1Label?: string;
 }
 
+/** Where a checklist file's group name comes from, as hooks/checklists.ts defines it. */
+export type NameSource = 'prop' | 'file' | 'dir-file' | 'dir';
+
+/** One name a checklist file's group can take. */
+export interface NameOption {
+  source: NameSource;
+  name: string;
+  label: string;
+}
+
+/** A Markdown file with checklists outside the spec folders, as the Other files screen lists it. */
+export interface ChecklistEntry {
+  path: string;
+  name: string;
+  taskCount: number;
+  enabled: boolean;
+  source: NameSource;
+  options: NameOption[];
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'md-taskview': {
       /** One parsed task file per spec folder, in the order drawn. */
       groups: SpecGroup[];
+      /** The groups of the checklist files outside the spec folders that are switched on, drawn after `groups`. */
+      otherGroups: SpecGroup[];
+      /** Which screen the pane shows: the task tree, or the Other files list. */
+      view: 'tree' | 'files';
+      /** Every checklist file the last search found, with the choices that apply to it. */
+      checklistFiles: ChecklistEntry[];
+      /** What the Other files screen says about the last search (the file limit, or git), or null. */
+      checklistNote: string | null;
+      /** True while a checklist search runs. */
+      isScanning: boolean;
       /** Ids of the collapsed spec groups and headings. */
       collapsed: string[];
       hideCompleted: boolean;
