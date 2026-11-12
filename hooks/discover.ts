@@ -23,7 +23,24 @@ export interface DiscoveredSpec {
   mtimeMs: number;
 }
 
-const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', '.git']);
+/** Folders that never hold a project's own specs or task lists: dependencies, build output, git's store. */
+export const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(['node_modules', 'dist', '.git']);
+
+/**
+ * The fixed part of the spec path pattern: its segments before the first one holding `*`, joined with
+ * `/`. `spec` for `spec/*`, empty for `*`, the whole pattern when it has no `*`.
+ *
+ * Everything below it is spec territory, which the search for other checklist files leaves alone, so a
+ * spec folder's other documents are never offered as extra task lists.
+ */
+export function specPatternPrefix(pattern: string): string {
+  const segments = pattern
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.');
+  const wild = segments.findIndex((segment) => segment.includes('*'));
+  return (wild === -1 ? segments : segments.slice(0, wild)).join('/');
+}
 
 /**
  * Finds every task file in the spec folders: each of the configured names, in
@@ -146,7 +163,8 @@ function segmentMatcher(segment: string): (name: string) => boolean {
   return (name) => pattern.test(name);
 }
 
-function join(folder: string, name: string): string {
+/** Appends a name to a folder path, leaving out the `.` of the project root. */
+export function join(folder: string, name: string): string {
   return folder === '.' ? name : `${folder}/${name}`;
 }
 

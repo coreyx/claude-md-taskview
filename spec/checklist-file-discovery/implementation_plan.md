@@ -91,7 +91,7 @@ Decided on 2026-11-12, after the spike:
 ### 3. Finding the files
 
 #### [MODIFY] `hooks/discover.ts`
-- [ ] **TASK-9:** Export `SKIPPED_FOLDERS`. Add `specPatternPrefix(pattern)`, which returns the segments of `specPathPattern` before the first one holding `*` (`spec` for `spec/*`, empty for `*`). Everything under that prefix is treated as spec territory.
+- [x] **TASK-9:** Export `SKIPPED_FOLDERS`. Add `specPatternPrefix(pattern)`, which returns the segments of `specPathPattern` before the first one holding `*` (`spec` for `spec/*`, empty for `*`). Everything under that prefix is treated as spec territory.
 
 #### [NEW] `hooks/checklists.ts`
 - [ ] **TASK-10:** Add the `CandidateFile` type: `{ path, fileName, dirName, propName?, isTasklist, taskCount, mtimeMs }`. `path` is relative to the scan base with `/` separators. `fileName` has its `.md` removed. `dirName` is the containing folder's name, or the base folder's own name for a file at the top. Add `inspectFile(host, path, template)`, which stats the file, skips one over 1 MiB, reads it, and returns a `CandidateFile` when `countChecklistItems` is at least 1 and the frontmatter does not opt out (`isTasklistOptOut`), else `undefined`.
