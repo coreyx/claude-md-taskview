@@ -403,7 +403,11 @@ export const register: Register = (on, options) => {
     const ran = await next(e);
     if (ran.isError === true || ('deny' in ran && ran.deny !== undefined)) return ran;
 
-    const filePath = e.tool === 'NotebookEdit' ? e.notebook_path : e.tool === 'Glob' || e.tool === 'Grep' ? e.path : e.file_path;
+    // Read by name, not by narrowing on `e.tool`: the tool types are generated per machine, and an MCP tool
+    // that takes an argument called `tool` (some do) collides with the envelope's own, which stops the narrowing.
+    const call: { readonly [argument: string]: unknown } = e;
+    const tool = call.tool;
+    const filePath = tool === 'NotebookEdit' ? call.notebook_path : tool === 'Glob' || tool === 'Grep' ? call.path : call.file_path;
     if (typeof filePath !== 'string' || filePath === '') return ran;
     const path = filePath.replace(/\\/g, '/');
 
@@ -411,13 +415,13 @@ export const register: Register = (on, options) => {
     // discovery again, so a file of that name outside the spec folders is never added.
     const fileName = path.split('/').at(-1) ?? '';
     let isStale =
-      (e.tool === 'Edit' || e.tool === 'Write') &&
+      (tool === 'Edit' || tool === 'Write') &&
       session.settings.taskFileNames.some((name) => name.toLowerCase() === fileName.toLowerCase());
 
     // A file Claude reads or edits, wherever it is, says where Claude is working. That covers a folder
     // granted from a permission dialog, which no event reports. Glob and Grep name a folder to search.
     if (session.settings.followWorkingFolders && ABSOLUTE.test(path)) {
-      const folder = e.tool === 'Glob' || e.tool === 'Grep' ? path : path.slice(0, path.lastIndexOf('/'));
+      const folder = tool === 'Glob' || tool === 'Grep' ? path : path.slice(0, path.lastIndexOf('/'));
       isStale = (noteWorkingFolder(session, folder) && !session.isFromRoot) || isStale;
     }
 
