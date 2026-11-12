@@ -448,7 +448,8 @@ test('every path is read from the project root, not a working directory a shell 
   await disk.clock.advance(1500);
   await ui.press({ key: 'refresh' });
 
-  const underRoot = (path: string) => path.replace(/\\/g, '/').toLowerCase().startsWith('c:/work/');
+  // The root itself counts: the checklist search lists it.
+  const underRoot = (path: string) => `${path.replace(/\\/g, '/').toLowerCase()}/`.startsWith('c:/work/');
   expect(disk.asked.length).toBeGreaterThan(0);
   expect(disk.asked.filter((path) => !underRoot(path))).toEqual([]);
   expect(disk.writes.map((write) => write.path)).toEqual([AUTH_PATH]);

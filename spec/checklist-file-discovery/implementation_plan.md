@@ -137,7 +137,7 @@ Decided on 2026-11-12, after the spike:
 
 #### [MODIFY] `hooks/register.tsx`
 - [x] **TASK-20:** Add atoms for the new state. Add top-level `loadChoices($, base)` and `saveChoice($, base, path, change)` over `$.store` key `checklistChoices:<pathKey(base)>`, holding `{ [path]: { enabled?: boolean; source?: NameSource } }`. A saved source that is not a `NameSource` is ignored. Add `runGit` over `$.process.run(['git', ...args], { cwd: base, stdin })`, and wire all of these into `hostOf`.
-- [ ] **TASK-21:** Run `rescan` after the first `refresh` on `session.start`, and from the toolbar's Refresh. In the existing `tool.call` hook, pass a written or edited `.md` path to `noteMarkdownWrite`.
+- [x] **TASK-21:** Run `rescan` after the first `refresh` on `session.start`, and from the toolbar's Refresh. In the existing `tool.call` hook, pass a written or edited `.md` path to `noteMarkdownWrite`.
 - [ ] **TASK-22:** In the tree view:
   - add a toolbar Button `Other files` (hotkey `o`), which sets `view` to `files` and starts `rescan`;
   - draw the divider row as dim Text;

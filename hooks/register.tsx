@@ -11,7 +11,7 @@ import { foldersUpward, pathKey } from './discover';
 import { buildRows, collapsibleIds, findTask, stateGlyph } from './rows';
 import type { Row, TaskRow } from './rows';
 import { readSettings } from './settings';
-import { createSession, loadTemplate, noteWorkingFolder, poll, refresh } from './sync';
+import { createSession, loadTemplate, noteMarkdownWrite, noteWorkingFolder, poll, refresh, rescan } from './sync';
 import type { Host, Session } from './sync';
 
 // types/index.d.ts has to repeat core's types; this line stops compiling if one changes without the other.
@@ -431,6 +431,8 @@ export const register: Register = (on, options) => {
     await loadTemplate(host, session);
     await restoreView($, mod, e.cwd).catch(() => undefined);
     await refresh(host, session);
+    // After the spec groups, which say where to search from; it ends in a refresh of its own.
+    await rescan(host, session);
     $.clock.every(POLL_MS, () => void poll(host, session));
     // Last, so a name clash cannot keep the rest from being set up.
     await registerCommand($, mod);
@@ -489,6 +491,11 @@ export const register: Register = (on, options) => {
     }
 
     if (isStale) await refresh(hostOf($), session).catch(() => undefined);
+    // A Markdown file Claude writes may be a new task list, or no longer one, so the Other files list
+    // follows at once instead of at the next search.
+    if ((tool === 'Edit' || tool === 'Write') && /\.md$/i.test(path)) {
+      await noteMarkdownWrite(hostOf($), session, path).catch(() => undefined);
+    }
     return ran;
   });
 
@@ -716,7 +723,8 @@ export const register: Register = (on, options) => {
         {/* Each hotkey is the first letter of its button's label, so the keys can be read off the toolbar.
             A label that flips keeps the key of its first form. */}
         <Box columnGap={2} flexWrap="wrap">
-          <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => void refresh(hostOf($), session)} />
+          {/* Refresh searches for checklist files again too; the search ends in a refresh of its own. */}
+          <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => void rescan(hostOf($), session)} />
           <Button
             key="filter"
             plain
