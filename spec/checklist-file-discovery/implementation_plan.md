@@ -142,7 +142,7 @@ Decided on 2026-11-12, after the spike:
   - add a toolbar Button `Other files` (hotkey `o`), which sets `view` to `files` and starts `rescan`;
   - draw the divider row as dim Text;
   - show the "No … found" line only when there are neither spec groups nor other groups.
-- [ ] **TASK-23:** Draw the Other files view when `view` is `files`.
+- [x] **TASK-23:** Draw the Other files view when `view` is `files`.
   - **Toolbar:** `← Tasks` (hotkey `t`, back to the tree) and `Rescan` (hotkey `r`). Each hotkey is the first letter of its label, which is the rule for every new button.
   - **Status lines:** a dim `Scanning…` line while `isScanning`, the `checklistNote` if there is one, and when nothing was found, "No Markdown files with checklists found outside the spec folders."
   - **First line of each entry:**

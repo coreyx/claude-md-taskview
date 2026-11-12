@@ -38,6 +38,8 @@ const OPEN_TIMEOUT_MS = 15000;
 const MAX_SPINNERS = 12;
 /** Columns a control takes at the end of a row: a space and its glyph. */
 const CONTROL_WIDTH = 2;
+/** Columns the name line of an Other files entry is indented by, under its path. */
+const NAME_INDENT = 4;
 // `cmd /c` re-reads its arguments as a command line, so a path holding one of these could run something else.
 const CMD_UNSAFE = /[&|<>^%!"]/;
 /** A path that names where it starts: a drive, or a leading slash or backslash (which covers a UNC share). */
@@ -359,6 +361,31 @@ async function setTaskState($: EngineInterface, mod: Mod, task: TaskNode, nextCh
   }
 }
 
+/**
+ * Saves a choice made on the Other files screen and redraws the tree with it.
+ *
+ * After a name is picked the focus is put back on the file's checkbox: in the terminal, once a `Select`
+ * has been opened the pane's hotkeys stop answering until the focus moves off it (found in the spike,
+ * `scratch/select-spike`). A focus move that is refused, say because the person moved on, is left be.
+ *
+ * @param path The file, relative to the scan base.
+ * @param focusKey The element to move the focus to afterwards, if any.
+ */
+async function chooseChecklist(
+  $: EngineInterface,
+  mod: Mod,
+  path: string,
+  change: SavedChoice,
+  focusKey?: string
+): Promise<void> {
+  const base = mod.session.scanBase;
+  if (base === null) return;
+  const host = hostOf($);
+  await host.saveChoice(base, path, change);
+  await refresh(host, mod.session);
+  if (focusKey !== undefined) await $.ui.focus({ requestId: PANE, key: focusKey }).catch(() => undefined);
+}
+
 /** Switches the pane to the Other files screen and searches again, so the list is current when it shows. */
 async function openOtherFiles($: EngineInterface, mod: Mod): Promise<void> {
   await update($, view, () => 'files');
@@ -562,6 +589,79 @@ export const register: Register = (on, options) => {
       const room = Math.max(8, columns - used);
       return label.length > room ? `${label.slice(0, room - 1)}…` : label;
     };
+
+    if ((await read($, view)) === 'files') {
+      const entries = await read($, checklistFiles);
+      const note = await read($, checklistNote);
+      const scanning = await read($, isScanning);
+      // As for Client above: asked by surface, since a missing element draws nothing rather than failing.
+      const Select = (e.surface === 'terminal' || e.surface === 'desktop') && 'Select' in el ? el.Select : undefined;
+
+      /** Shortens a path from the left, so its file name, the part that tells files apart, stays in view. */
+      const fitPath = (path: string, used: number): string => {
+        const room = Math.max(8, columns - used);
+        return path.length > room ? `…${path.slice(path.length - room + 1)}` : path;
+      };
+
+      const drawEntry = (entry: ChecklistEntry, index: number): RenderElement => {
+        const boxKey = `cf-${index}`;
+        const count = `${entry.taskCount} ${entry.taskCount === 1 ? 'task' : 'tasks'}`;
+        const glyph = entry.enabled ? '☑' : '☐';
+        const current = entry.options.find((option) => option.source === entry.source);
+        const shown = (option: { name: string; label: string }): string => `${option.name}  (${option.label})`;
+
+        let picker: RenderElement;
+        if (Select === undefined || entry.options.length < 2) {
+          // One name is no choice, and a surface without Select still says what the group is called.
+          picker = <Text dimColor>{fit(`Name: ${current === undefined ? entry.name : shown(current)}`, NAME_INDENT)}</Text>;
+        } else {
+          picker = (
+            <Select
+              key={`cn-${index}`}
+              label="Name:"
+              options={entry.options.map((option) => ({ value: option.source, label: shown(option) }))}
+              value={entry.source}
+              onSelect={(picked) =>
+                void chooseChecklist($, mod, entry.path, { source: picked as NameSource }, boxKey)
+              }
+            />
+          );
+        }
+
+        return (
+          <Box key={`ce-${index}`} flexDirection="column">
+            <Box columnGap={2}>
+              <Button
+                key={boxKey}
+                plain
+                label={`${glyph} ${fitPath(entry.path, 2 + 2 + count.length)}`}
+                onPress={() => void chooseChecklist($, mod, entry.path, { enabled: !entry.enabled })}
+              />
+              <Text dimColor>{count}</Text>
+            </Box>
+            {/* Padding on the Box, not leading spaces, so a name that wraps keeps the indent (the spike). */}
+            <Box paddingLeft={NAME_INDENT}>{picker}</Box>
+          </Box>
+        );
+      };
+
+      return (
+        <Box flexDirection="column" width={columns}>
+          {/* The same rule as the tree's toolbar: each hotkey is the first letter of its button's label. */}
+          <Box columnGap={2} flexWrap="wrap">
+            <Button key="tasks" plain hotkey="t" label="← Tasks" onPress={() => void update($, view, () => 'tree')} />
+            <Button key="rescan" plain hotkey="r" label="Rescan" onPress={() => void rescan(hostOf($), session)} />
+          </Box>
+          {scanning && <Text dimColor>Scanning…</Text>}
+          {note !== null && <Text dimColor>{fit(note, 0)}</Text>}
+          {failure !== null && <Text dimColor>{failure}</Text>}
+          {!scanning && entries.length === 0 && (
+            <Text dimColor>No Markdown files with checklists found outside the spec folders.</Text>
+          )}
+          {entries.map(drawEntry)}
+        </Box>
+      );
+    }
 
     // A multi-state template gets a control on each task row that opens a picker of every state,
     // in place of the extension's right-click "Set Task State" menu. Two states need no picker.
