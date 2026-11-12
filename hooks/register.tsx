@@ -5,8 +5,9 @@ import { replaceStateChar } from '../core/mutate';
 import { getNextState } from '../core/templates';
 import type { SpecGroup, TaskNode } from '../core/types';
 import type { ChecklistEntry as ContractChecklistEntry, NameSource as ContractNameSource, SpecGroup as ContractSpecGroup } from '../types';
-import type { ChecklistEntry, NameSource } from './checklists';
-import { foldersUpward } from './discover';
+import { NAME_SOURCES } from './checklists';
+import type { ChecklistEntry, NameSource, SavedChoice } from './checklists';
+import { foldersUpward, pathKey } from './discover';
 import { buildRows, collapsibleIds, findTask, stateGlyph } from './rows';
 import type { Row, TaskRow } from './rows';
 import { readSettings } from './settings';
@@ -48,6 +49,11 @@ const hideCompleted = atom({ plugin: 'md-taskview', key: 'hideCompleted' } as co
 const error = atom({ plugin: 'md-taskview', key: 'error' } as const, null);
 const picker = atom({ plugin: 'md-taskview', key: 'picker' } as const, null);
 const source = atom({ plugin: 'md-taskview', key: 'source' } as const, null);
+const otherGroups = atom({ plugin: 'md-taskview', key: 'otherGroups' } as const, []);
+const view = atom({ plugin: 'md-taskview', key: 'view' } as const, 'tree');
+const checklistFiles = atom({ plugin: 'md-taskview', key: 'checklistFiles' } as const, []);
+const checklistNote = atom({ plugin: 'md-taskview', key: 'checklistNote' } as const, null);
+const isScanning = atom({ plugin: 'md-taskview', key: 'isScanning' } as const, false);
 
 /** One styled run of text in a row. */
 interface Part {
@@ -212,6 +218,56 @@ async function mayRead($: EngineInterface, path: string): Promise<boolean> {
   return check?.decision === 'allow';
 }
 
+/** How long a `git` call for the checklist search may run before it counts as failed. */
+const GIT_TIMEOUT_MS = 15000;
+
+/**
+ * The `$.store` key the Other files choices for the files below a folder are kept under. By the folder's
+ * absolute path, so a shell `cd` or another session on the same project finds them.
+ */
+async function choicesKey($: EngineInterface, folder: string): Promise<string> {
+  return `checklistChoices:${pathKey(await atRoot($, folder))}`;
+}
+
+/**
+ * The person's Other files choices for the files below a folder. A value of the wrong shape, from an older
+ * build or a hand edit, is dropped field by field rather than trusted.
+ */
+async function loadChoices($: EngineInterface, folder: string): Promise<Record<string, SavedChoice>> {
+  const stored: unknown = await $.store.get(await choicesKey($, folder)).catch(() => undefined);
+  if (typeof stored !== 'object' || stored === null) return {};
+
+  const choices: Record<string, SavedChoice> = {};
+  for (const [path, raw] of Object.entries(stored)) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const { enabled, source: picked } = raw as { enabled?: unknown; source?: unknown };
+    const choice: SavedChoice = {};
+    if (typeof enabled === 'boolean') choice.enabled = enabled;
+    if (NAME_SOURCES.includes(picked as NameSource)) choice.source = picked as NameSource;
+    choices[path] = choice;
+  }
+  return choices;
+}
+
+/** Merges one change into a file's saved Other files choice, keeping the other files' as they are. */
+async function saveChoice($: EngineInterface, folder: string, path: string, change: SavedChoice): Promise<void> {
+  const choices = await loadChoices($, folder);
+  choices[path] = { ...choices[path], ...change };
+  await $.store.set(await choicesKey($, folder), choices);
+}
+
+/** Runs `git` in a folder for the checklist search; a call that cannot start rejects, which the caller handles. */
+async function runGit($: EngineInterface, folder: string, args: string[], stdin: string) {
+  const ran = await $.process.run(['git', ...args], { cwd: await atRoot($, folder), stdin, timeoutMs: GIT_TIMEOUT_MS });
+  return { exitCode: ran.exitCode, stdout: ran.stdout };
+}
+
+/** The project root's own folder name, or undefined on a build that cannot say where the root is. */
+async function rootNameOf($: EngineInterface): Promise<string | undefined> {
+  const root = await rootOf($);
+  return root === undefined ? undefined : root.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
+}
+
 /** What hooks/sync.ts and hooks/discover.ts need from Claude Code, as closures over `$`. */
 function hostOf($: EngineInterface): Host {
   return {
@@ -230,6 +286,16 @@ function hostOf($: EngineInterface): Host {
     setSource: (folder) => update($, source, () => folder),
     setError: (message) => update($, error, () => message),
     toast: (text) => $.ui.toast(text),
+    rootName: () => rootNameOf($),
+    runGit: (folder, args, stdin) => runGit($, folder, args, stdin),
+    loadChoices: (folder) => loadChoices($, folder),
+    saveChoice: (folder, path, change) => saveChoice($, folder, path, change),
+    setEntries: async (entries, note) => {
+      await update($, checklistFiles, () => entries);
+      await update($, checklistNote, () => note);
+    },
+    setScanning: (flag) => update($, isScanning, () => flag),
+    setOtherGroups: (parsed) => update($, otherGroups, () => parsed),
   };
 }
 

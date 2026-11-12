@@ -3,6 +3,7 @@ import { isPlanFile, toPlanTaskSection } from '../core/plan';
 import type { StateTemplate } from '../core/templates';
 import { OBSIDIAN_TEMPLATE, STANDARD_TEMPLATE, parseJsonc, validateTemplate } from '../core/templates';
 import type { SpecGroup } from '../core/types';
+import type { CandidateFile, ChecklistEntry, SavedChoice } from './checklists';
 import { discover, pathKey } from './discover';
 import type { DiscoveredSpec, Disk } from './discover';
 import type { Settings } from './settings';
@@ -31,6 +32,20 @@ export interface Host extends Disk {
   /** Writes the error line to state; null clears it. */
   setError: (message: string | null) => Promise<unknown>;
   toast: (text: string) => void;
+  /** The project root's own folder name, which names a checklist file found directly in it; undefined when unknown. */
+  rootName: () => Promise<string | undefined>;
+  /** Runs `git` in a folder (`.` for the project root) with arguments and standard input. */
+  runGit: (folder: string, args: string[], stdin: string) => Promise<{ exitCode: number; stdout: string }>;
+  /** The person's Other files choices for the checklist files below a folder, by path. */
+  loadChoices: (folder: string) => Promise<Record<string, SavedChoice>>;
+  /** Merges one change into a file's saved choice and keeps it. */
+  saveChoice: (folder: string, path: string, change: SavedChoice) => Promise<unknown>;
+  /** Writes the Other files list and its note to state. */
+  setEntries: (entries: ChecklistEntry[], note: string | null) => Promise<unknown>;
+  /** Writes to state whether a checklist search is running. */
+  setScanning: (isScanning: boolean) => Promise<unknown>;
+  /** Writes the groups of the checklist files that are switched on to state. */
+  setOtherGroups: (groups: SpecGroup[]) => Promise<unknown>;
 }
 
 /**
@@ -55,6 +70,20 @@ export interface Session {
   workingFolders: string[];
   /** Whether the last refresh found task files in the project root, which then wins over every other folder. */
   isFromRoot: boolean;
+  /** The checklist files the last search found below `scanBase`, kept up to date by later writes and polls. */
+  candidates: CandidateFile[];
+  /** The note the last search left for the Other files screen: the file limit, or git. */
+  scanNote: string | null;
+  /** The task files of the checklist files that are switched on, as last read; polled with `specs`. */
+  otherSpecs: DiscoveredSpec[];
+  /** The folder the last checklist search started from (`.` for the project root), or null before the first. */
+  scanBase: string | null;
+  /** True while a checklist search runs, so overlapping calls fold into one. */
+  isScanning: boolean;
+  /** Set when a search is asked for while one runs, so it runs again once that one ends. */
+  isRescanQueued: boolean;
+  /** The folder the last refresh found the spec groups in, or null for the project root. */
+  source: string | null;
 }
 
 /** How many of the folders Claude worked in are remembered; the oldest is dropped past this. */
@@ -70,6 +99,13 @@ export function createSession(settings: Settings): Session {
     shownError: undefined,
     workingFolders: [],
     isFromRoot: false,
+    candidates: [],
+    scanNote: null,
+    otherSpecs: [],
+    scanBase: null,
+    isScanning: false,
+    isRescanQueued: false,
+    source: null,
   };
 }
 

@@ -110,7 +110,7 @@ Decided on 2026-11-12, after the spike:
 ### 4. Sync
 
 #### [MODIFY] `hooks/sync.ts`
-- [ ] **TASK-14:** Extend `Host` with:
+- [x] **TASK-14:** Extend `Host` with:
   - `runGit(args, stdin)`;
   - `loadChoices(base)` and `saveChoice(base, path, change)`;
   - `setEntries(entries, note)`, `setScanning(flag)` and `setOtherGroups(groups)`.
@@ -136,7 +136,7 @@ Decided on 2026-11-12, after the spike:
 - [ ] **TASK-19:** `buildRows` takes `otherGroups` and `showOtherFilesDivider`. After the spec groups' rows it emits a `DividerRow` (`{ kind: 'divider', key: 'other-files', label: 'Other files' }`) when the setting is on and there are other groups, then their rows. `collapsibleIds` takes both lists, so Expand all and Collapse all cover them.
 
 #### [MODIFY] `hooks/register.tsx`
-- [ ] **TASK-20:** Add atoms for the new state. Add top-level `loadChoices($, base)` and `saveChoice($, base, path, change)` over `$.store` key `checklistChoices:<pathKey(base)>`, holding `{ [path]: { enabled?: boolean; source?: NameSource } }`. A saved source that is not a `NameSource` is ignored. Add `runGit` over `$.process.run(['git', ...args], { cwd: base, stdin })`, and wire all of these into `hostOf`.
+- [x] **TASK-20:** Add atoms for the new state. Add top-level `loadChoices($, base)` and `saveChoice($, base, path, change)` over `$.store` key `checklistChoices:<pathKey(base)>`, holding `{ [path]: { enabled?: boolean; source?: NameSource } }`. A saved source that is not a `NameSource` is ignored. Add `runGit` over `$.process.run(['git', ...args], { cwd: base, stdin })`, and wire all of these into `hostOf`.
 - [ ] **TASK-21:** Run `rescan` after the first `refresh` on `session.start`, and from the toolbar's Refresh. In the existing `tool.call` hook, pass a written or edited `.md` path to `noteMarkdownWrite`.
 - [ ] **TASK-22:** In the tree view:
   - add a toolbar Button `Other files` (hotkey `o`), which sets `view` to `files` and starts `rescan`;
