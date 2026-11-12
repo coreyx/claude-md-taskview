@@ -161,7 +161,7 @@ Decided on 2026-11-12, after the spike:
 ### 6. Docs
 
 #### [MODIFY] `README.md`
-- [ ] **TASK-26:** Under Use, describe the Other files screen, the four name sources and the `tasklist: true` convention, and that a name is picked with the arrow keys and Enter. Add the five settings to the Settings table, and note under "Differences from the VS Code extension" anything still differing when this ships.
+- [x] **TASK-26:** Under Use, describe the Other files screen, the four name sources and the `tasklist: true` convention, and that a name is picked with the arrow keys and Enter. Add the five settings to the Settings table, and note under "Differences from the VS Code extension" anything still differing when this ships.
 
 ## Verification Plan
 
