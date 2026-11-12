@@ -58,7 +58,7 @@ Decided on 2026-11-12, after the spike:
 ### 1. Core
 
 #### [NEW] `core/frontmatter.ts`
-- [ ] **TASK-1:** Add `readFrontmatter(content: string): { fields: Record<string, string>; endLine: number } | undefined`. A block opens with `---` on the first line and closes at the next `---` or `...` line; trailing spaces, tabs and a carriage return on those lines are ignored. A block that never closes is no block, and the result is `undefined`. Only top-level `key: value` scalar lines are read. Matching single or double quotes are stripped from a value, and nested, list and comment lines are skipped. `endLine` is the zero-based index of the closing line.
+- [x] **TASK-1:** Add `readFrontmatter(content: string): { fields: Record<string, string>; endLine: number } | undefined`. A block opens with `---` on the first line and closes at the next `---` or `...` line; trailing spaces, tabs and a carriage return on those lines are ignored. A block that never closes is no block, and the result is `undefined`. Only top-level `key: value` scalar lines are read. Matching single or double quotes are stripped from a value, and nested, list and comment lines are skipped. `endLine` is the zero-based index of the closing line.
 - [ ] **TASK-2:** Add `frontmatterName(fields)`, which returns `title` when it is non-empty after trimming, else `name`, else `undefined`. Add `isTasklist(fields)`, true when `tasklist` is `true` in any case, and `isTasklistOptOut(fields)`, true when it is `false` in any case.
 
 #### [NEW] `core/checklist.ts`
