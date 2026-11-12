@@ -76,7 +76,7 @@ Decided on 2026-11-12, after the spike:
 ### 2. Settings
 
 #### [MODIFY] `.claude-plugin/plugin.json`
-- [ ] **TASK-7:** Add five `userConfig` fields:
+- [x] **TASK-7:** Add five `userConfig` fields:
   - `autoEnableTasklistFiles`: boolean, default `true`, title "Turn on tasklist files". Shows a file whose frontmatter has `tasklist: true` without it being switched on by hand.
   - `checklistScanDepth`: number, default `6`, title "Checklist search depth". How many folders deep below the project folder to look.
   - `checklistScanMaxFiles`: number, default `2000`, title "Checklist search limit". How many Markdown files to look at before stopping.
