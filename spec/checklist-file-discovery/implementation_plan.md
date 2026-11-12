@@ -71,7 +71,7 @@ Decided on 2026-11-12, after the spike:
 - [x] **TASK-5:** Cover `readFrontmatter`, `frontmatterName`, `isTasklist`, `countChecklistItems`, and a `parseTasks` input with a checkbox inside its frontmatter. The cases are listed under Automated Tests below.
 
 #### [MODIFY] `core/UPSTREAM.md`
-- [ ] **TASK-6:** Record `frontmatter.ts` and `checklist.ts` as written in the mod, with no upstream file, and as candidates to port. Under "Known differences in behaviour", record that `parseTasks` skips frontmatter here and not upstream, until the extension's version of this feature lands.
+- [x] **TASK-6:** Record `frontmatter.ts` and `checklist.ts` as written in the mod, with no upstream file, and as candidates to port. Under "Known differences in behaviour", record that `parseTasks` skips frontmatter here and not upstream, until the extension's version of this feature lands.
 
 ### 2. Settings
 
