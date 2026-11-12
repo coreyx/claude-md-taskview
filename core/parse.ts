@@ -1,3 +1,4 @@
+import { readFrontmatter } from './frontmatter';
 import type { BracketRange, HeadingNode, SpecGroup, TaskNode, TaskStats } from './types';
 import type { StateTemplate } from './templates';
 import { getState } from './templates';
@@ -81,7 +82,10 @@ export function parseTasks(
     taskStack.push(taskNode);
   };
 
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+  // Frontmatter is metadata, not content: a checkbox in it is no task. The loop starts below the block
+  // but keeps counting lines from the top of the file, so ids and bracket ranges still match it.
+  const firstLine = (readFrontmatter(content)?.endLine ?? -1) + 1;
+  for (let lineIndex = firstLine; lineIndex < lines.length; lineIndex++) {
     const lineStr = lines[lineIndex] ?? '';
 
     // 1. Check for ATX Heading (# ... ######)

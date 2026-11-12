@@ -65,7 +65,7 @@ Decided on 2026-11-12, after the spike:
 - [x] **TASK-3:** Add `countChecklistItems(content: string, template: StateTemplate): number`. It counts the lines that are list items (`-`, `*` or `+`, any indent) whose brackets hold exactly one character that names one of `template.states` (`X` counts as `x`). It skips the frontmatter block from `readFrontmatter` and lines inside fenced code blocks: a fence opens with three or more backticks or tildes, and closes with at least as many of the same character.
 
 #### [MODIFY] `core/parse.ts`
-- [ ] **TASK-4:** In `parseTasks`, start the line loop after `readFrontmatter(content)?.endLine` when there is a block. Line numbers, ids and bracket ranges stay those of the whole file, so toggling still writes the right character.
+- [x] **TASK-4:** In `parseTasks`, start the line loop after `readFrontmatter(content)?.endLine` when there is a block. Line numbers, ids and bracket ranges stay those of the whole file, so toggling still writes the right character.
 
 #### [MODIFY] `core/core.spec.ts`
 - [ ] **TASK-5:** Cover `readFrontmatter`, `frontmatterName`, `isTasklist`, `countChecklistItems`, and a `parseTasks` input with a checkbox inside its frontmatter. The cases are listed under Automated Tests below.
