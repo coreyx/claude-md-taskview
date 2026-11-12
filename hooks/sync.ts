@@ -5,7 +5,7 @@ import { OBSIDIAN_TEMPLATE, STANDARD_TEMPLATE, parseJsonc, validateTemplate } fr
 import type { SpecGroup } from '../core/types';
 import { filterGitIgnored, resolveEntries, scanChecklistFiles } from './checklists';
 import type { CandidateFile, ChecklistEntry, SavedChoice } from './checklists';
-import { discover, pathKey } from './discover';
+import { discover, join, pathKey } from './discover';
 import type { DiscoveredSpec, Disk } from './discover';
 import type { Settings } from './settings';
 
@@ -235,8 +235,11 @@ export async function refresh(host: Host, session: Session): Promise<void> {
     // The checklist files belong to the folder the specs come from, so a move to another folder searches
     // that one. Before the first search there is nothing to replace; the session's start runs that one.
     if (session.scanBase !== null && pathKey(session.scanBase) !== pathKey(source ?? '.')) {
+      // The search ends in a refresh of its own, which builds the other groups from what it found.
       await rescan(host, session);
+      return;
     }
+    await refreshOtherGroups(host, session);
   } catch (failure) {
     await showError(host, session, `Could not read the task files: ${describe(failure)}`);
   }
@@ -295,8 +298,54 @@ export async function rescan(host: Host, session: Session): Promise<void> {
     await host.setScanning(false);
   }
 
-  await publishEntries(host, session);
   await refresh(host, session);
+}
+
+/**
+ * Reads the checklist files that are switched on into groups, after the spec groups, and shows them
+ * with the Other files list.
+ *
+ * Each file is parsed as a spec file is, a plan narrowed to its task section, and named by its entry.
+ * From a folder other than the project root, a file Claude may not read outright is left out when
+ * `requireReadPermission` is on, as spec files are. A file that has gone since the search is dropped.
+ */
+async function refreshOtherGroups(host: Host, session: Session): Promise<void> {
+  const base = session.scanBase;
+  if (base === null) {
+    session.otherSpecs = [];
+    await host.setOtherGroups([]);
+    return;
+  }
+
+  const entries = await publishEntries(host, session);
+  const groups: SpecGroup[] = [];
+  const files: DiscoveredSpec[] = [];
+  const gone = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.enabled) continue;
+    const taskFilePath = join(base, entry.path);
+    if (base !== '.' && session.settings.requireReadPermission && !(await host.mayRead(taskFilePath))) continue;
+
+    const stat = await host.stat(taskFilePath).catch(() => undefined);
+    const content = stat?.kind === 'file' ? await host.read(taskFilePath).catch(() => undefined) : undefined;
+    if (stat === undefined || content === undefined) {
+      gone.add(entry.path);
+      continue;
+    }
+
+    const slash = taskFilePath.lastIndexOf('/');
+    const folderPath = slash === -1 ? '.' : taskFilePath.slice(0, slash);
+    const group = parseTasks(content, entry.name, taskFilePath, folderPath, session.template);
+    groups.push(isPlanFile(taskFilePath) ? toPlanTaskSection(group) : group);
+    files.push({ name: entry.name, folderPath, taskFilePath, mtimeMs: stat.mtimeMs });
+  }
+
+  if (gone.size > 0) {
+    session.candidates = session.candidates.filter((candidate) => !gone.has(candidate.path));
+    await publishEntries(host, session);
+  }
+  session.otherSpecs = files;
+  await host.setOtherGroups(groups);
 }
 
 /**
@@ -327,7 +376,17 @@ export async function poll(host: Host, session: Session): Promise<void> {
       session.polls % REDISCOVER_EVERY === 0
         ? (await findSpecs(host, session)).specs
         : await restat(host, session.specs);
-    if (signature(current) !== signature(session.specs)) {
+    // The checklist files that are switched on are watched as the spec files are.
+    const others = await restat(host, session.otherSpecs);
+    if (others.length < session.otherSpecs.length && session.scanBase !== null) {
+      const base = session.scanBase;
+      const kept = new Set(others.map((file) => pathKey(file.taskFilePath)));
+      const gone = new Set(
+        session.otherSpecs.filter((file) => !kept.has(pathKey(file.taskFilePath))).map((file) => pathKey(file.taskFilePath))
+      );
+      session.candidates = session.candidates.filter((candidate) => !gone.has(pathKey(join(base, candidate.path))));
+    }
+    if (signature(current) !== signature(session.specs) || signature(others) !== signature(session.otherSpecs)) {
       await refresh(host, session);
     }
   } catch (failure) {
