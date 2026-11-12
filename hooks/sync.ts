@@ -3,9 +3,9 @@ import { isPlanFile, toPlanTaskSection } from '../core/plan';
 import type { StateTemplate } from '../core/templates';
 import { OBSIDIAN_TEMPLATE, STANDARD_TEMPLATE, parseJsonc, validateTemplate } from '../core/templates';
 import type { SpecGroup } from '../core/types';
-import { filterGitIgnored, resolveEntries, scanChecklistFiles } from './checklists';
-import type { CandidateFile, ChecklistEntry, SavedChoice } from './checklists';
-import { discover, join, pathKey } from './discover';
+import { filterGitIgnored, inspectFile, isSkippedFolderName, resolveEntries, scanChecklistFiles } from './checklists';
+import type { CandidateFile, ChecklistEntry, SavedChoice, ScanBase } from './checklists';
+import { discover, join, pathKey, specPatternPrefix } from './discover';
 import type { DiscoveredSpec, Disk } from './discover';
 import type { Settings } from './settings';
 
@@ -33,8 +33,8 @@ export interface Host extends Disk {
   /** Writes the error line to state; null clears it. */
   setError: (message: string | null) => Promise<unknown>;
   toast: (text: string) => void;
-  /** The project root's own folder name, which names a checklist file found directly in it; undefined when unknown. */
-  rootName: () => Promise<string | undefined>;
+  /** The project root as an absolute path with `/` separators, or undefined on a build that cannot say. */
+  root: () => Promise<string | undefined>;
   /** Runs `git` in a folder (`.` for the project root) with arguments and standard input. */
   runGit: (folder: string, args: string[], stdin: string) => Promise<{ exitCode: number; stdout: string }>;
   /** The person's Other files choices for the checklist files below a folder, by path. */
@@ -248,6 +248,68 @@ export async function refresh(host: Host, session: Session): Promise<void> {
 /** The name a scan base gives a checklist file found directly in it, when the root's own name is unknown. */
 const UNNAMED_ROOT = 'project';
 
+/** A folder to search from, with the name it gives the files found directly in it: its own folder name. */
+async function scanBaseOf(host: Host, folder: string): Promise<ScanBase> {
+  const absolute = folder === '.' ? await host.root() : folder;
+  const name = absolute?.replace(/\/+$/, '').split('/').at(-1);
+  return { folder, name: name === undefined || name === '' ? UNNAMED_ROOT : name };
+}
+
+/**
+ * Notes a Markdown file Claude has just written or edited, so it joins, changes or leaves the Other files
+ * list at once, without a full search.
+ *
+ * Only a file the search itself would find counts: under the scan base, within the search depth, outside
+ * the folders the search leaves alone, the spec folders and, when that setting is on, what git ignores.
+ * When the file's group is shown, or now should be, the tree is refreshed too.
+ *
+ * @param path The file as the tool named it: absolute, or relative to the project root, `/` separators.
+ */
+export async function noteMarkdownWrite(host: Host, session: Session, path: string): Promise<void> {
+  const folder = session.scanBase;
+  if (folder === null || !/\.md$/i.test(path)) return;
+  const { settings } = session;
+
+  const relative = await relativeToBase(host, folder, path);
+  if (relative === undefined) return;
+  const folders = relative.split('/').slice(0, -1);
+  if (folders.length > settings.checklistScanDepth || folders.some(isSkippedFolderName)) return;
+  const prefix = specPatternPrefix(settings.specPathPattern).toLowerCase();
+  if (prefix !== '' && `${relative.toLowerCase()}/`.startsWith(`${prefix}/`)) return;
+  const full = pathKey(join(folder, relative));
+  if (session.specs.some((spec) => full === pathKey(spec.taskFilePath) || full.startsWith(`${pathKey(spec.folderPath)}/`))) {
+    return;
+  }
+  if (settings.skipGitIgnoredFiles) {
+    const kept = await filterGitIgnored([relative], (args, stdin) => host.runGit(folder, args, stdin));
+    if (kept.paths.length === 0) return;
+  }
+
+  const before = await host.loadChoices(folder);
+  const wasOn = resolveEntries(session.candidates, before, settings).some((entry) => entry.path === relative && entry.enabled);
+  const candidate = await inspectFile(host, await scanBaseOf(host, folder), relative, session.template);
+  const others = session.candidates.filter((known) => known.path !== relative);
+  session.candidates = (candidate === undefined ? others : [...others, candidate]).sort((a, b) =>
+    a.path.localeCompare(b.path)
+  );
+
+  const isOn = (await publishEntries(host, session)).some((entry) => entry.path === relative && entry.enabled);
+  if (wasOn || isOn) await refresh(host, session);
+}
+
+/**
+ * A path as the scan base sees it: relative to it, with `/` separators, or undefined when it is not below it.
+ */
+async function relativeToBase(host: Host, folder: string, path: string): Promise<string | undefined> {
+  const isAbsolute = /^(?:[a-zA-Z]:\/|\/)/.test(path);
+  if (!isAbsolute) return folder === '.' ? path.replace(/^\.\//, '') : undefined;
+
+  const base = folder === '.' ? await host.root() : folder;
+  if (base === undefined) return undefined;
+  const baseKey = `${pathKey(base)}/`;
+  return pathKey(path).startsWith(baseKey) ? path.replace(/\/+$/, '').slice(baseKey.length) : undefined;
+}
+
 /**
  * Searches for checklist files outside the spec folders, below the folder the spec groups came from, and
  * shows what it found.
@@ -270,9 +332,7 @@ export async function rescan(host: Host, session: Session): Promise<void> {
       session.isRescanQueued = false;
       const { settings } = session;
       const folder = session.source ?? '.';
-      const name = folder === '.' ? ((await host.rootName()) ?? UNNAMED_ROOT) : (folder.split('/').at(-1) ?? folder);
-
-      const found = await scanChecklistFiles(host, settings, session.template, { folder, name }, session.specs);
+      const found = await scanChecklistFiles(host, settings, session.template, await scanBaseOf(host, folder), session.specs);
       let files = found.files;
       let note = found.isCapped
         ? `Stopped after ${settings.checklistScanMaxFiles} Markdown files (the Checklist search limit setting)`

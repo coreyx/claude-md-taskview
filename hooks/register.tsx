@@ -262,12 +262,6 @@ async function runGit($: EngineInterface, folder: string, args: string[], stdin:
   return { exitCode: ran.exitCode, stdout: ran.stdout };
 }
 
-/** The project root's own folder name, or undefined on a build that cannot say where the root is. */
-async function rootNameOf($: EngineInterface): Promise<string | undefined> {
-  const root = await rootOf($);
-  return root === undefined ? undefined : root.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
-}
-
 /** What hooks/sync.ts and hooks/discover.ts need from Claude Code, as closures over `$`. */
 function hostOf($: EngineInterface): Host {
   return {
@@ -286,7 +280,7 @@ function hostOf($: EngineInterface): Host {
     setSource: (folder) => update($, source, () => folder),
     setError: (message) => update($, error, () => message),
     toast: (text) => $.ui.toast(text),
-    rootName: () => rootNameOf($),
+    root: async () => (await rootOf($))?.replace(/\\/g, '/').replace(/\/+$/, ''),
     runGit: (folder, args, stdin) => runGit($, folder, args, stdin),
     loadChoices: (folder) => loadChoices($, folder),
     saveChoice: (folder, path, change) => saveChoice($, folder, path, change),

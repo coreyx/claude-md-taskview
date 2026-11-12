@@ -118,7 +118,7 @@ Decided on 2026-11-12, after the spike:
   Extend `Session` with `candidates`, `otherSpecs: DiscoveredSpec[]`, `scanBase: string | null` and `isScanning`.
 - [x] **TASK-15:** Add `rescan(host, session)`. Its base is the folder the spec groups came from (`source`, or the project root). It runs `scanChecklistFiles`, then `filterGitIgnored` when `skipGitIgnoredFiles` is on, stores the candidates and their entries, and calls `refresh`. Overlapping calls fold into one (`isScanning`). `refresh` calls it when the base differs from `scanBase`.
 - [x] **TASK-16:** In `refresh`, after the spec groups, parse each candidate that is on, in path order, into a `SpecGroup` named by its entry. Plan files keep the `toPlanTaskSection` rule. From a base other than the project root, each file must pass `host.mayRead` when `requireReadPermission` is on. The groups go to `setOtherGroups` and the files to `session.otherSpecs`. `poll` restats `otherSpecs` with the spec files, and its signature covers both. A file that has gone is dropped from the candidates at that poll.
-- [ ] **TASK-17:** Add `noteMarkdownWrite(host, session, path)`. For a `.md` path under the scan base and outside every folder the scan skips (spec territory, `SKIPPED_FOLDERS`, folders starting with `.`), it runs `inspectFile` again, then adds, updates or removes the candidate. When the set of files that are on changed, it refreshes.
+- [x] **TASK-17:** Add `noteMarkdownWrite(host, session, path)`. For a `.md` path under the scan base and outside every folder the scan skips (spec territory, `SKIPPED_FOLDERS`, folders starting with `.`), it runs `inspectFile` again, then adds, updates or removes the candidate. When the set of files that are on changed, it refreshes.
 
 ### 5. The pane
 
