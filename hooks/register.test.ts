@@ -270,6 +270,32 @@ for (const surface of SURFACES) {
     await ui.unmount();
   });
 
+  test(`${surface}: each toolbar hotkey is the first letter of its label, and h hides and shows completed tasks`, async ($, on) => {
+    world(on, { [AUTH_PATH]: AUTH });
+    const ui = await start($);
+
+    const hotkeys = Object.fromEntries(
+      await Promise.all(
+        ['refresh', 'filter', 'expand', 'collapse'].map(async (key) => [key, (await ui.find({ key }))?.props.hotkey]),
+      ),
+    );
+    expect(hotkeys).toEqual({ refresh: 'r', filter: 'h', expand: 'e', collapse: 'c' });
+
+    // The harness presses by key, so the hotkey is reached through the one Button that carries it.
+    const onH = (await ui.findAll({ type: 'Button' })).filter((button) => button.props.hotkey === 'h');
+    expect(onH).toHaveLength(1);
+    const key = onH[0]?.key ?? '';
+
+    await ui.press({ key });
+    expect(await ui.find({ key: 't-0-1' })).toBeUndefined();
+    expect((await ui.find({ key }))?.props).toMatchObject({ label: 'Show completed', hotkey: 'h' });
+
+    await ui.press({ key });
+    expect(await ui.find({ key: 't-0-1' })).toBeDefined();
+    expect((await ui.find({ key }))?.props).toMatchObject({ label: 'Hide completed', hotkey: 'h' });
+    await ui.unmount();
+  });
+
   test(`${surface}: a poll re-reads a file only when its modification time changed`, async ($, on) => {
     const disk = world(on, { [AUTH_PATH]: AUTH });
     const ui = await start($);

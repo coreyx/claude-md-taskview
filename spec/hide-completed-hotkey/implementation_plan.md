@@ -29,7 +29,7 @@ None at this time.
 - [x] **TASK-1:** Change the `filter` toolbar Button's `hotkey` from `"f"` to `"h"`. Add a one-line comment above the toolbar stating the rule: each hotkey is the first letter of its button's label, and a toggled label keeps the key of its first form.
 
 #### [MODIFY] `hooks/register.test.ts`
-- [ ] **TASK-2:** Assert that the toolbar Buttons carry the hotkeys `r`, `h`, `e` and `c`, and that pressing `h` hides completed tasks and pressing it again shows them.
+- [x] **TASK-2:** Assert that the toolbar Buttons carry the hotkeys `r`, `h`, `e` and `c`, and that pressing `h` hides completed tasks and pressing it again shows them.
 
 ### Docs
 
