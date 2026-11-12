@@ -62,3 +62,25 @@ function scalarValue(raw: string): string | undefined {
 
   return raw.replace(/[ \t]+#.*$/, '');
 }
+
+/**
+ * The group name a file's frontmatter gives itself: `title`, else `name`.
+ *
+ * @returns the name, or `undefined` when neither is set to more than whitespace
+ */
+export function frontmatterName(fields: Record<string, string>): string | undefined {
+  const title = fields.title?.trim();
+  if (title) return title;
+  const name = fields.name?.trim();
+  return name ? name : undefined;
+}
+
+/** Whether the frontmatter asks for the file to be shown as a task list (`tasklist: true`). */
+export function isTasklist(fields: Record<string, string>): boolean {
+  return fields.tasklist?.trim().toLowerCase() === 'true';
+}
+
+/** Whether the frontmatter asks for the file never to be offered as a task list (`tasklist: false`). */
+export function isTasklistOptOut(fields: Record<string, string>): boolean {
+  return fields.tasklist?.trim().toLowerCase() === 'false';
+}
