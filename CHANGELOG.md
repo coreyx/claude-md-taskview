@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking: Hide completed answers `h`, not `f`.** Every toolbar hotkey is now the first letter of its button's label: `r` Refresh, `h` Hide completed, `e` Expand all, `c` Collapse all. `f` no longer does anything.
+
 ## [0.7.0] - 2026-10-26
 
 ### Added
