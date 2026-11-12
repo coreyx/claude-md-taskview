@@ -21,6 +21,16 @@ export interface Settings {
   hideCompletedByDefault: boolean;
   useH1AsGroupName: boolean;
   milestoneKeywords: string[];
+  /** Switch on, unasked, a checklist file outside the spec folders whose frontmatter says `tasklist: true`. */
+  autoEnableTasklistFiles: boolean;
+  /** How many folder levels below the scan base the checklist search descends, 1 to 20. */
+  checklistScanDepth: number;
+  /** How many Markdown files the checklist search reads before it stops, 1 to 20000. */
+  checklistScanMaxFiles: number;
+  /** Leave out of the checklist search the paths git ignores. */
+  skipGitIgnoredFiles: boolean;
+  /** Draw an "Other files" line above the groups of checklist files from outside the spec folders. */
+  showOtherFilesDivider: boolean;
 }
 
 export const DEFAULT_TASK_FILE_NAMES = ['tasks.md', 'implementation_plan.md'];
@@ -65,6 +75,18 @@ export function readSettings(options: PluginOptions): Settings {
     return typeof value === 'boolean' ? value : fallback;
   };
 
+  // A count given as a number, or as a string of digits from a settings file typed by hand, kept in range.
+  const count = (key: string, fallback: number, min: number, max: number): number => {
+    const value = options[key];
+    const whole =
+      typeof value === 'number' && Number.isInteger(value)
+        ? value
+        : typeof value === 'string' && /^\s*\d+\s*$/.test(value)
+          ? Number(value)
+          : fallback;
+    return Math.min(max, Math.max(min, whole));
+  };
+
   const template = text('stateTemplate', 'Standard (GFM)');
 
   return {
@@ -84,5 +106,10 @@ export function readSettings(options: PluginOptions): Settings {
       .split(',')
       .map((keyword) => keyword.trim())
       .filter((keyword) => keyword !== ''),
+    autoEnableTasklistFiles: flag('autoEnableTasklistFiles', true),
+    checklistScanDepth: count('checklistScanDepth', 6, 1, 20),
+    checklistScanMaxFiles: count('checklistScanMaxFiles', 2000, 1, 20000),
+    skipGitIgnoredFiles: flag('skipGitIgnoredFiles', false),
+    showOtherFilesDivider: flag('showOtherFilesDivider', true),
   };
 }

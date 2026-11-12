@@ -86,7 +86,7 @@ Decided on 2026-11-12, after the spike:
   Use the manifest's `number` type if `claude plugin validate .` accepts it in `userConfig`. Otherwise make them strings, as `specPathPattern` is, and say so in the descriptions.
 
 #### [MODIFY] `hooks/settings.ts`
-- [ ] **TASK-8:** Add the five fields to `Settings` and read them in `readSettings`. A number, or a string holding a whole number, is clamped to 1–20 for the depth and 1–20000 for the file limit. Anything else falls back to the default.
+- [x] **TASK-8:** Add the five fields to `Settings` and read them in `readSettings`. A number, or a string holding a whole number, is clamped to 1–20 for the depth and 1–20000 for the file limit. Anything else falls back to the default.
 
 ### 3. Finding the files
 
