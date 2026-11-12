@@ -359,6 +359,12 @@ async function setTaskState($: EngineInterface, mod: Mod, task: TaskNode, nextCh
   }
 }
 
+/** Switches the pane to the Other files screen and searches again, so the list is current when it shows. */
+async function openOtherFiles($: EngineInterface, mod: Mod): Promise<void> {
+  await update($, view, () => 'files');
+  await rescan(hostOf($), mod.session);
+}
+
 /**
  * Registers `/md-tasks`.
  *
@@ -503,7 +509,9 @@ export const register: Register = (on, options) => {
   on('ui.message', { requestId: PANE }, async ($, e, next) => {
     const heard = await next(e);
     const isPress = typeof e.data === 'object' && e.data !== null && (e.data as { press?: unknown }).press === true;
-    const task = isPress ? findTask(await read($, groups).catch(() => []), e.element) : undefined;
+    // Row keys index the spec groups and then the other files' groups, as buildRows numbers them.
+    const all = [...(await read($, groups).catch(() => [])), ...(await read($, otherGroups).catch(() => []))];
+    const task = isPress ? findTask(all, e.element) : undefined;
     if (task) {
       await setTaskState($, mod, task, getNextState(session.template, task.char).char);
     }
@@ -531,6 +539,7 @@ export const register: Register = (on, options) => {
     const isSpinning = Client !== undefined && (await isMotionAllowed($, mod));
 
     const list = await read($, groups);
+    const others = await read($, otherGroups);
     const collapsedIds = await read($, collapsed);
     const isHiding = await read($, hideCompleted);
     const failure = await read($, error);
@@ -543,7 +552,7 @@ export const register: Register = (on, options) => {
     // the glyph and count as Text beside a Button holding the label, a struck label carrying the stroke
     // in its characters.
     const stylesButtonText = e.surface === 'terminal';
-    const rows = buildRows(list, { collapsed: new Set(collapsedIds), hideCompleted: isHiding, template, settings });
+    const rows = buildRows(list, { collapsed: new Set(collapsedIds), hideCompleted: isHiding, template, settings }, others);
     const columns = Math.max(20, e.props.bodyColumns);
     const nesting = mod.nestingBySurface.get(e.surface) ?? { isRefused: !stylesButtonText };
     mod.nestingBySurface.set(e.surface, nesting);
@@ -738,15 +747,16 @@ export const register: Register = (on, options) => {
             plain
             hotkey="c"
             label="Collapse all"
-            onPress={() => void setCollapsed($, mod, () => collapsibleIds(list))}
+            onPress={() => void setCollapsed($, mod, () => collapsibleIds(list, others))}
           />
+          <Button key="other-files" plain hotkey="o" label="Other files" onPress={() => void openOtherFiles($, mod)} />
         </Box>
         {failure !== null && <Text dimColor>{failure}</Text>}
         {/* Tasks from somewhere other than the project folder say where they are from. */}
         {from !== null && list.length > 0 && (
           <Text dimColor>{fit(`From ${from.split('/').at(-1) ?? from}, where Claude is working`, 0)}</Text>
         )}
-        {list.length === 0 && failure === null && (
+        {list.length === 0 && others.length === 0 && failure === null && (
           <Text dimColor>
             {`No ${settings.taskFileNames.map((name) => `${settings.specPathPattern}/${name}`).join(' or ')} found in this folder.`}
           </Text>
