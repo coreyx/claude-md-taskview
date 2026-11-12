@@ -34,7 +34,7 @@ None at this time.
 ### Docs
 
 #### [MODIFY] `README.md`
-- [ ] **TASK-3:** In Use, change "hides or shows completed tasks (`f`)" to (`h`).
+- [x] **TASK-3:** In Use, change "hides or shows completed tasks (`f`)" to (`h`).
 
 ## Verification Plan
 
