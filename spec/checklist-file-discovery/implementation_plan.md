@@ -156,7 +156,7 @@ Decided on 2026-11-12, after the spike:
   - Rows follow the surface rules `drawPressable` already applies for the terminal and the Desktop Code tab.
 
 #### [MODIFY] `hooks/register.test.ts`
-- [ ] **TASK-25:** Cover the pane cases listed under Automated Tests below, looped over `terminal` and `desktop`.
+- [x] **TASK-25:** Cover the pane cases listed under Automated Tests below, looped over `terminal` and `desktop`.
 
 ### 6. Docs
 

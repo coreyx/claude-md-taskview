@@ -1003,3 +1003,204 @@ test('a build that refuses Text inside a Button gets string-label rows', () => {
   // The label can only be dimmed there: a Button's label takes no strikethrough.
   expect(children[1]?.props).toMatchObject({ key: 't-0-1', label: 'Done task', dimColor: true, plain: true });
 });
+
+// Checklist files outside the spec folders (spec/checklist-file-discovery).
+const LIST = '- [ ] One\n- [x] Two\n';
+const CHECKLIST_FILES = {
+  [AUTH_PATH]: AUTH,
+  'docs/todo.md': LIST,
+  'notes/todo.md': LIST,
+  'README.md': '# Readme\n\n```md\n- [ ] An example\n```\n',
+  'node_modules/x/list.md': LIST,
+  '.github/pull_request_template.md': LIST,
+  'drafts/skip.md': `---\ntasklist: false\n---\n${LIST}`,
+};
+const CHOICES_KEY = 'checklistChoices:c:/work';
+
+/** The labels of the Other files entries' checkboxes, in order. */
+async function entryLabels(ui: { findAll: (query: { type: string }) => Promise<{ key: string | undefined; props: Record<string, unknown> }[]> }) {
+  return (await ui.findAll({ type: 'Button' })).filter((button) => button.key?.startsWith('cf-')).map((button) => button.props.label);
+}
+
+for (const surface of SURFACES) {
+  const start = async ($: Engine) => {
+    await $.session.start({ cwd: CWD, surface, isInteractive: true });
+    return $.ui.mount({ plugin: 'md-taskview', surface, component: 'Pane', requestId: 'md-tasks', props: PANE });
+  };
+
+  test(`${surface}: the Other files screen lists checklist files outside the spec folders and nothing else`, async ($, on) => {
+    world(on, CHECKLIST_FILES);
+    const ui = await start($);
+
+    await ui.press({ key: 'other-files' });
+    expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md', '☐ notes/todo.md']);
+    await ui.press({ key: 'tasks' });
+    expect(await ui.find({ key: 'r-g-0' })).toBeDefined();
+    await ui.unmount();
+  });
+
+  test(`${surface}: names are offered in order, the shared file name left out, the title first`, async ($, on) => {
+    world(on, { ...CHECKLIST_FILES, 'plans/release.md': `---\ntitle: Release\n---\n${LIST}` });
+    const ui = await start($);
+    await ui.press({ key: 'other-files' });
+
+    expect((await ui.find({ key: 'cn-0' }))?.props).toMatchObject({
+      label: 'Name:',
+      value: 'dir-file',
+      options: [
+        { value: 'dir-file', label: 'docs/todo  (folder and file name)' },
+        { value: 'dir', label: 'docs  (folder)' },
+      ],
+    });
+    expect((await ui.find({ key: 'cn-2' }))?.props).toMatchObject({
+      value: 'prop',
+      options: [
+        { value: 'prop', label: 'Release  (title)' },
+        { value: 'file', label: 'release  (file name)' },
+        { value: 'dir-file', label: 'plans/release  (folder and file name)' },
+        { value: 'dir', label: 'plans  (folder)' },
+      ],
+    });
+    await ui.unmount();
+  });
+
+  test(`${surface}: a file switched on joins the tree after the spec groups, under a divider`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    const ui = await start($);
+    await ui.press({ key: 'other-files' });
+    await ui.press({ key: 'cf-0' });
+
+    expect(await entryLabels(ui)).toEqual(['☑ docs/todo.md', '☐ notes/todo.md']);
+    expect(disk.store[CHOICES_KEY]).toEqual({ 'docs/todo.md': { enabled: true } });
+    await ui.press({ key: 'tasks' });
+    expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('auth (2/3)');
+    expect((await ui.find({ key: 'r-other-files' }))?.text).toBe('Other files');
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo (1/2)');
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: with showOtherFilesDivider off there is no divider`,
+    { options: { showOtherFilesDivider: false } },
+    async ($, on) => {
+      const disk = world(on, CHECKLIST_FILES);
+      disk.store[CHOICES_KEY] = { 'docs/todo.md': { enabled: true } };
+      const ui = await start($);
+      expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo');
+      expect(await ui.find({ key: 'r-other-files' })).toBeUndefined();
+      await ui.unmount();
+    },
+  );
+
+  test(`${surface}: picking a name renames the group, and the choices are read back from the store`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    disk.store[CHOICES_KEY] = { 'docs/todo.md': { enabled: true }, 'notes/todo.md': { source: 'file', enabled: 'yes' } };
+    const ui = await start($);
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo');
+
+    await ui.press({ key: 'other-files' });
+    await $.ui.select({ plugin: 'md-taskview', key: 'cn-0', value: 'dir', surface });
+    expect(disk.store[CHOICES_KEY]).toMatchObject({ 'docs/todo.md': { enabled: true, source: 'dir' } });
+    // A saved source no longer offered, and a value of the wrong type, fall back to the defaults.
+    expect((await ui.find({ key: 'cn-1' }))?.props).toMatchObject({ value: 'dir-file' });
+    expect(await entryLabels(ui)).toEqual(['☑ docs/todo.md', '☐ notes/todo.md']);
+
+    await ui.press({ key: 'tasks' });
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs (1/2)');
+    await ui.unmount();
+  });
+
+  test(`${surface}: a tasklist file is on without a press, and stays off once switched off`, async ($, on) => {
+    const disk = world(on, { ...CHECKLIST_FILES, 'plans/new.md': `---\ntasklist: true\n---\n${LIST}` });
+    const ui = await start($);
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('new (1/2)');
+
+    await ui.press({ key: 'other-files' });
+    await ui.press({ key: 'cf-2' });
+    expect(disk.store[CHOICES_KEY]).toEqual({ 'plans/new.md': { enabled: false } });
+    await ui.press({ key: 'rescan' });
+    expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md', '☐ notes/todo.md', '☐ plans/new.md']);
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: with autoEnableTasklistFiles off a tasklist file waits to be switched on`,
+    { options: { autoEnableTasklistFiles: false } },
+    async ($, on) => {
+      world(on, { ...CHECKLIST_FILES, 'plans/new.md': `---\ntasklist: true\n---\n${LIST}` });
+      const ui = await start($);
+      expect(await ui.find({ key: 'r-g-1' })).toBeUndefined();
+      await ui.unmount();
+    },
+  );
+
+  test(`${surface}: pressing a task in an other file writes one character to it`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    disk.store[CHOICES_KEY] = { 'docs/todo.md': { enabled: true } };
+    const ui = await start($);
+
+    await ui.press({ key: 't-1-0' });
+    expect(disk.writes).toEqual([{ path: 'docs/todo.md', text: '- [x] One\n- [x] Two\n' }]);
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo (2/2)');
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: the search limit shows as a note`,
+    { options: { checklistScanMaxFiles: 1 } },
+    async ($, on) => {
+      world(on, CHECKLIST_FILES);
+      const ui = await start($);
+      await ui.press({ key: 'other-files' });
+      expect(await ui.find({ type: 'Text', text: 'Stopped after 1 Markdown files' })).toBeDefined();
+      await ui.unmount();
+    },
+  );
+
+  test(`${surface}: a Markdown file Claude writes joins at once, without a rescan`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    on('tool.call', { tool: 'Write' }, (_$, e) => {
+      disk.edit('plans/new.md', String((e as { content?: unknown }).content));
+      return { result: {}, text: 'written' };
+    });
+    const ui = await start($);
+    expect(await ui.find({ key: 'r-g-1' })).toBeUndefined();
+
+    await $.tool.call({ tool: 'Write', file_path: `${CWD}\\plans\\new.md`, content: `---\ntasklist: true\n---\n${LIST}` });
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('new (1/2)');
+    await ui.unmount();
+  });
+
+  test(`${surface}: the toolbars' new hotkeys are the first letters of their labels`, async ($, on) => {
+    world(on, CHECKLIST_FILES);
+    const ui = await start($);
+    expect((await ui.find({ key: 'other-files' }))?.props).toMatchObject({ hotkey: 'o', label: 'Other files' });
+    await ui.press({ key: 'other-files' });
+    expect((await ui.find({ key: 'tasks' }))?.props).toMatchObject({ hotkey: 't', label: '← Tasks' });
+    expect((await ui.find({ key: 'rescan' }))?.props).toMatchObject({ hotkey: 'r', label: 'Rescan' });
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: git-ignored files are left out, and all are kept with a note when git fails`,
+    { options: { skipGitIgnoredFiles: true } },
+    async ($, on) => {
+      world(on, CHECKLIST_FILES);
+      let fails = false;
+      on('process.run', (_$, e) => {
+        const exitCode = fails ? 128 : e.init?.stdin?.includes('notes/todo.md') ? 0 : 1;
+        const stdout = fails ? '' : 'notes/todo.md\n';
+        return { value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } };
+      });
+      const ui = await start($);
+      await ui.press({ key: 'other-files' });
+      expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md']);
+
+      fails = true;
+      await ui.press({ key: 'rescan' });
+      expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md', '☐ notes/todo.md']);
+      expect(await ui.find({ type: 'Text', text: 'Could not ask git which files are ignored' })).toBeDefined();
+      await ui.unmount();
+    },
+  );
+}
