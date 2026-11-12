@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import obsidianJsonc from './fixtures/obsidian.jsonc?raw';
+import { countChecklistItems } from './checklist';
+import { frontmatterName, isTasklist, isTasklistOptOut, readFrontmatter } from './frontmatter';
 import { isMilestoneHeading } from './milestones';
 import { replaceStateChar } from './mutate';
 import { parseTasks, stripMarkdownFormatting } from './parse';
@@ -658,5 +660,105 @@ describe('isPlanFile and toPlanTaskSection', () => {
     expect(view.headings).toEqual([]);
     expect(view.rootTasks).toEqual([]);
     expect(view.stats.totalCountable).toBe(0);
+  });
+});
+
+// New in the mod, for checklist files outside the spec folders; no upstream tests yet.
+describe('readFrontmatter', () => {
+  it('reads the flat fields of a block and where it closes', () => {
+    const text = [
+      '---',
+      'title: "Release plan"',
+      "name: 'rp'",
+      'tasklist: true # shown by default',
+      'tags:',
+      '  - a',
+      '- b',
+      '# a comment',
+      '  nested: x',
+      '---',
+      '- [ ] task',
+    ].join('\n');
+    expect(readFrontmatter(text)).toEqual({ fields: { title: 'Release plan', name: 'rp', tasklist: 'true' }, endLine: 9 });
+  });
+
+  it('closes on ... and ignores trailing spaces and a carriage return on the fence lines', () => {
+    expect(readFrontmatter('---  \r\ntitle: A\r\n...\t\r\nbody')).toEqual({ fields: { title: 'A' }, endLine: 2 });
+  });
+
+  it('finds no block when the file does not open with one, or when it never closes', () => {
+    expect(readFrontmatter('# Heading\n---\ntitle: x\n---')).toBeUndefined();
+    expect(readFrontmatter('---\ntitle: x\n- [ ] task')).toBeUndefined();
+    expect(readFrontmatter('')).toBeUndefined();
+  });
+});
+
+describe('frontmatterName, isTasklist and isTasklistOptOut', () => {
+  it('prefers title to name and skips an empty title', () => {
+    expect(frontmatterName({ title: 'T', name: 'N' })).toBe('T');
+    expect(frontmatterName({ title: '  ', name: 'N' })).toBe('N');
+    expect(frontmatterName({ name: ' ' })).toBeUndefined();
+    expect(frontmatterName({})).toBeUndefined();
+  });
+
+  it('reads tasklist true and false in any case, and neither when it is absent', () => {
+    expect(isTasklist({ tasklist: 'True' })).toBe(true);
+    expect(isTasklist({ tasklist: 'false' })).toBe(false);
+    expect(isTasklistOptOut({ tasklist: 'FALSE' })).toBe(true);
+    expect(isTasklistOptOut({ tasklist: 'true' })).toBe(false);
+    expect(isTasklist({})).toBe(false);
+    expect(isTasklistOptOut({})).toBe(false);
+  });
+});
+
+describe('countChecklistItems', () => {
+  it('counts the states the template knows, under any bullet and indent', () => {
+    expect(countChecklistItems('- [ ] a\n  * [x] b\n+ [/] c\n- [X] d', OBSIDIAN_TEMPLATE)).toBe(4);
+    // Standard has no in-progress state, so [/] does not count there.
+    expect(countChecklistItems('- [ ] a\n+ [/] c\n- [X] d', STANDARD_TEMPLATE)).toBe(2);
+  });
+
+  it('leaves out links, empty brackets, fenced examples and frontmatter', () => {
+    const text = [
+      '---',
+      '- [ ] in frontmatter',
+      '---',
+      '- [a link](https://example.com)',
+      '- [x](https://example.com)',
+      '- []',
+      '````md',
+      '- [ ] example',
+      '```',
+      '- [ ] a shorter fence does not close it',
+      '````',
+      '~~~',
+      '- [ ] tilde',
+      '```',
+      '- [ ] a backtick fence does not close a tilde one',
+      '~~~',
+      '- [ ] real\r',
+    ].join('\n');
+    expect(countChecklistItems(text, STANDARD_TEMPLATE)).toBe(1);
+  });
+
+  it('counts again once a fence closes, a longer closing fence included', () => {
+    expect(countChecklistItems('```\n- [ ] x\n````\n- [ ] after', STANDARD_TEMPLATE)).toBe(1);
+    expect(countChecklistItems('```\n- [ ] x\n```\n- [ ] after\n- [x] two', STANDARD_TEMPLATE)).toBe(2);
+    expect(countChecklistItems('# Readme\n\nText.', STANDARD_TEMPLATE)).toBe(0);
+  });
+});
+
+describe('parseTasks with frontmatter', () => {
+  it('ignores a checkbox inside the frontmatter and keeps the file line numbers and columns', () => {
+    const spec = parse('---\ntitle: T\n- [ ] not a task\n---\n# Heading\n  - [x] real');
+    expect(spec.stats.totalCountable).toBe(1);
+    const task = spec.headings[0]?.tasks[0];
+    expect(task?.line).toBe(5);
+    expect(task?.id).toBe(`${FILE}#T5`);
+    expect(task?.bracketRange).toEqual({ line: 5, openBracketCol: 4, charCol: 5, closeBracketCol: 6 });
+  });
+
+  it('reads a block that never closes as ordinary lines', () => {
+    expect(parse('---\n- [ ] a').stats.totalCountable).toBe(1);
   });
 });

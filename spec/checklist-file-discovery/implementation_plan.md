@@ -68,7 +68,7 @@ Decided on 2026-11-12, after the spike:
 - [x] **TASK-4:** In `parseTasks`, start the line loop after `readFrontmatter(content)?.endLine` when there is a block. Line numbers, ids and bracket ranges stay those of the whole file, so toggling still writes the right character.
 
 #### [MODIFY] `core/core.spec.ts`
-- [ ] **TASK-5:** Cover `readFrontmatter`, `frontmatterName`, `isTasklist`, `countChecklistItems`, and a `parseTasks` input with a checkbox inside its frontmatter. The cases are listed under Automated Tests below.
+- [x] **TASK-5:** Cover `readFrontmatter`, `frontmatterName`, `isTasklist`, `countChecklistItems`, and a `parseTasks` input with a checkbox inside its frontmatter. The cases are listed under Automated Tests below.
 
 #### [MODIFY] `core/UPSTREAM.md`
 - [ ] **TASK-6:** Record `frontmatter.ts` and `checklist.ts` as written in the mod, with no upstream file, and as candidates to port. Under "Known differences in behaviour", record that `parseTasks` skips frontmatter here and not upstream, until the extension's version of this feature lands.
