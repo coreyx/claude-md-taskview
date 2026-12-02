@@ -4,17 +4,21 @@ import type { Elements, EngineInterface, Register, RenderElement, RenderSurface 
 import { replaceStateChar } from '../core/mutate';
 import { getNextState } from '../core/templates';
 import type { SpecGroup, TaskNode } from '../core/types';
-import type { SpecGroup as ContractSpecGroup } from '../types';
-import { foldersUpward } from './discover';
+import type { ChecklistEntry as ContractChecklistEntry, NameSource as ContractNameSource, SpecGroup as ContractSpecGroup } from '../types';
+import { NAME_SOURCES } from './checklists';
+import type { ChecklistEntry, NameSource, SavedChoice } from './checklists';
+import { foldersUpward, pathKey, specAreaProject } from './discover';
 import { buildRows, collapsibleIds, findTask, stateGlyph } from './rows';
 import type { Row, TaskRow } from './rows';
 import { readSettings } from './settings';
-import { createSession, loadTemplate, noteWorkingFolder, poll, refresh } from './sync';
+import { createSession, loadTemplate, noteMarkdownWrite, noteWorkingFolder, poll, refresh, rescan } from './sync';
 import type { Host, Session } from './sync';
 
 // types/index.d.ts has to repeat core's types; this line stops compiling if one changes without the other.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 export const contractMatchesCore: Same<SpecGroup, ContractSpecGroup> = true;
+export const contractMatchesChecklists: Same<ChecklistEntry, ContractChecklistEntry> = true;
+export const contractMatchesNameSource: Same<NameSource, ContractNameSource> = true;
 
 const PANE = 'md-tasks';
 const COMMAND = 'md-tasks';
@@ -34,6 +38,8 @@ const OPEN_TIMEOUT_MS = 15000;
 const MAX_SPINNERS = 12;
 /** Columns a control takes at the end of a row: a space and its glyph. */
 const CONTROL_WIDTH = 2;
+/** Columns the name line of an Other files entry is indented by, under its path. */
+const NAME_INDENT = 4;
 // `cmd /c` re-reads its arguments as a command line, so a path holding one of these could run something else.
 const CMD_UNSAFE = /[&|<>^%!"]/;
 /** A path that names where it starts: a drive, or a leading slash or backslash (which covers a UNC share). */
@@ -45,6 +51,11 @@ const hideCompleted = atom({ plugin: 'md-taskview', key: 'hideCompleted' } as co
 const error = atom({ plugin: 'md-taskview', key: 'error' } as const, null);
 const picker = atom({ plugin: 'md-taskview', key: 'picker' } as const, null);
 const source = atom({ plugin: 'md-taskview', key: 'source' } as const, null);
+const otherGroups = atom({ plugin: 'md-taskview', key: 'otherGroups' } as const, []);
+const view = atom({ plugin: 'md-taskview', key: 'view' } as const, 'tree');
+const checklistFiles = atom({ plugin: 'md-taskview', key: 'checklistFiles' } as const, []);
+const checklistNote = atom({ plugin: 'md-taskview', key: 'checklistNote' } as const, null);
+const isScanning = atom({ plugin: 'md-taskview', key: 'isScanning' } as const, false);
 
 /** One styled run of text in a row. */
 interface Part {
@@ -209,6 +220,50 @@ async function mayRead($: EngineInterface, path: string): Promise<boolean> {
   return check?.decision === 'allow';
 }
 
+/** How long a `git` call for the checklist search may run before it counts as failed. */
+const GIT_TIMEOUT_MS = 15000;
+
+/**
+ * The `$.store` key the Other files choices for the files below a folder are kept under. By the folder's
+ * absolute path, so a shell `cd` or another session on the same project finds them.
+ */
+async function choicesKey($: EngineInterface, folder: string): Promise<string> {
+  return `checklistChoices:${pathKey(await atRoot($, folder))}`;
+}
+
+/**
+ * The person's Other files choices for the files below a folder. A value of the wrong shape, from an older
+ * build or a hand edit, is dropped field by field rather than trusted.
+ */
+async function loadChoices($: EngineInterface, folder: string): Promise<Record<string, SavedChoice>> {
+  const stored: unknown = await $.store.get(await choicesKey($, folder)).catch(() => undefined);
+  if (typeof stored !== 'object' || stored === null) return {};
+
+  const choices: Record<string, SavedChoice> = {};
+  for (const [path, raw] of Object.entries(stored)) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const { enabled, source: picked } = raw as { enabled?: unknown; source?: unknown };
+    const choice: SavedChoice = {};
+    if (typeof enabled === 'boolean') choice.enabled = enabled;
+    if (NAME_SOURCES.includes(picked as NameSource)) choice.source = picked as NameSource;
+    choices[path] = choice;
+  }
+  return choices;
+}
+
+/** Merges one change into a file's saved Other files choice, keeping the other files' as they are. */
+async function saveChoice($: EngineInterface, folder: string, path: string, change: SavedChoice): Promise<void> {
+  const choices = await loadChoices($, folder);
+  choices[path] = { ...choices[path], ...change };
+  await $.store.set(await choicesKey($, folder), choices);
+}
+
+/** Runs `git` in a folder for the checklist search; a call that cannot start rejects, which the caller handles. */
+async function runGit($: EngineInterface, folder: string, args: string[], stdin: string) {
+  const ran = await $.process.run(['git', ...args], { cwd: await atRoot($, folder), stdin, timeoutMs: GIT_TIMEOUT_MS });
+  return { exitCode: ran.exitCode, stdout: ran.stdout };
+}
+
 /** What hooks/sync.ts and hooks/discover.ts need from Claude Code, as closures over `$`. */
 function hostOf($: EngineInterface): Host {
   return {
@@ -221,12 +276,26 @@ function hostOf($: EngineInterface): Host {
     },
     shellFolders: () => shellFoldersOf($),
     foldersUpward: async (start) => foldersUpward(start, await rootOf($)),
+    projectAboveSpecs: async (pattern) => {
+      const root = await rootOf($);
+      return root === undefined ? undefined : specAreaProject(root, pattern);
+    },
     rememberedFolders: () => rememberedFolders($),
     mayRead: (path) => mayRead($, path),
     setGroups: (parsed) => update($, groups, () => parsed),
     setSource: (folder) => update($, source, () => folder),
     setError: (message) => update($, error, () => message),
     toast: (text) => $.ui.toast(text),
+    root: async () => (await rootOf($))?.replace(/\\/g, '/').replace(/\/+$/, ''),
+    runGit: (folder, args, stdin) => runGit($, folder, args, stdin),
+    loadChoices: (folder) => loadChoices($, folder),
+    saveChoice: (folder, path, change) => saveChoice($, folder, path, change),
+    setEntries: async (entries, note) => {
+      await update($, checklistFiles, () => entries);
+      await update($, checklistNote, () => note);
+    },
+    setScanning: (flag) => update($, isScanning, () => flag),
+    setOtherGroups: (parsed) => update($, otherGroups, () => parsed),
   };
 }
 
@@ -294,6 +363,37 @@ async function setTaskState($: EngineInterface, mod: Mod, task: TaskNode, nextCh
   } catch (failure) {
     $.ui.toast(`Markdown Tasks: could not update the task (${failure instanceof Error ? failure.message : failure})`);
   }
+}
+
+/**
+ * Saves a choice made on the Other files screen and redraws the tree with it.
+ *
+ * After a name is picked the focus is put back on the file's checkbox: in the terminal, once a `Select`
+ * has been opened the pane's hotkeys stop answering until the focus moves off it (found in the spike,
+ * `scratch/select-spike`). A focus move that is refused, say because the person moved on, is left be.
+ *
+ * @param path The file, relative to the scan base.
+ * @param focusKey The element to move the focus to afterwards, if any.
+ */
+async function chooseChecklist(
+  $: EngineInterface,
+  mod: Mod,
+  path: string,
+  change: SavedChoice,
+  focusKey?: string
+): Promise<void> {
+  const base = mod.session.scanBase;
+  if (base === null) return;
+  const host = hostOf($);
+  await host.saveChoice(base, path, change);
+  await refresh(host, mod.session);
+  if (focusKey !== undefined) await $.ui.focus({ requestId: PANE, key: focusKey }).catch(() => undefined);
+}
+
+/** Switches the pane to the Other files screen and searches again, so the list is current when it shows. */
+async function openOtherFiles($: EngineInterface, mod: Mod): Promise<void> {
+  await update($, view, () => 'files');
+  await rescan(hostOf($), mod.session);
 }
 
 /**
@@ -368,6 +468,8 @@ export const register: Register = (on, options) => {
     await loadTemplate(host, session);
     await restoreView($, mod, e.cwd).catch(() => undefined);
     await refresh(host, session);
+    // After the spec groups, which say where to search from; it ends in a refresh of its own.
+    await rescan(host, session);
     $.clock.every(POLL_MS, () => void poll(host, session));
     // Last, so a name clash cannot keep the rest from being set up.
     await registerCommand($, mod);
@@ -403,7 +505,11 @@ export const register: Register = (on, options) => {
     const ran = await next(e);
     if (ran.isError === true || ('deny' in ran && ran.deny !== undefined)) return ran;
 
-    const filePath = e.tool === 'NotebookEdit' ? e.notebook_path : e.tool === 'Glob' || e.tool === 'Grep' ? e.path : e.file_path;
+    // Read by name, not by narrowing on `e.tool`: the tool types are generated per machine, and an MCP tool
+    // that takes an argument called `tool` (some do) collides with the envelope's own, which stops the narrowing.
+    const call: { readonly [argument: string]: unknown } = e;
+    const tool = call.tool;
+    const filePath = tool === 'NotebookEdit' ? call.notebook_path : tool === 'Glob' || tool === 'Grep' ? call.path : call.file_path;
     if (typeof filePath !== 'string' || filePath === '') return ran;
     const path = filePath.replace(/\\/g, '/');
 
@@ -411,17 +517,22 @@ export const register: Register = (on, options) => {
     // discovery again, so a file of that name outside the spec folders is never added.
     const fileName = path.split('/').at(-1) ?? '';
     let isStale =
-      (e.tool === 'Edit' || e.tool === 'Write') &&
+      (tool === 'Edit' || tool === 'Write') &&
       session.settings.taskFileNames.some((name) => name.toLowerCase() === fileName.toLowerCase());
 
     // A file Claude reads or edits, wherever it is, says where Claude is working. That covers a folder
     // granted from a permission dialog, which no event reports. Glob and Grep name a folder to search.
     if (session.settings.followWorkingFolders && ABSOLUTE.test(path)) {
-      const folder = e.tool === 'Glob' || e.tool === 'Grep' ? path : path.slice(0, path.lastIndexOf('/'));
+      const folder = tool === 'Glob' || tool === 'Grep' ? path : path.slice(0, path.lastIndexOf('/'));
       isStale = (noteWorkingFolder(session, folder) && !session.isFromRoot) || isStale;
     }
 
     if (isStale) await refresh(hostOf($), session).catch(() => undefined);
+    // A Markdown file Claude writes may be a new task list, or no longer one, so the Other files list
+    // follows at once instead of at the next search.
+    if ((tool === 'Edit' || tool === 'Write') && /\.md$/i.test(path)) {
+      await noteMarkdownWrite(hostOf($), session, path).catch(() => undefined);
+    }
     return ran;
   });
 
@@ -429,7 +540,9 @@ export const register: Register = (on, options) => {
   on('ui.message', { requestId: PANE }, async ($, e, next) => {
     const heard = await next(e);
     const isPress = typeof e.data === 'object' && e.data !== null && (e.data as { press?: unknown }).press === true;
-    const task = isPress ? findTask(await read($, groups).catch(() => []), e.element) : undefined;
+    // Row keys index the spec groups and then the other files' groups, as buildRows numbers them.
+    const all = [...(await read($, groups).catch(() => [])), ...(await read($, otherGroups).catch(() => []))];
+    const task = isPress ? findTask(all, e.element) : undefined;
     if (task) {
       await setTaskState($, mod, task, getNextState(session.template, task.char).char);
     }
@@ -457,6 +570,7 @@ export const register: Register = (on, options) => {
     const isSpinning = Client !== undefined && (await isMotionAllowed($, mod));
 
     const list = await read($, groups);
+    const others = await read($, otherGroups);
     const collapsedIds = await read($, collapsed);
     const isHiding = await read($, hideCompleted);
     const failure = await read($, error);
@@ -469,7 +583,7 @@ export const register: Register = (on, options) => {
     // the glyph and count as Text beside a Button holding the label, a struck label carrying the stroke
     // in its characters.
     const stylesButtonText = e.surface === 'terminal';
-    const rows = buildRows(list, { collapsed: new Set(collapsedIds), hideCompleted: isHiding, template, settings });
+    const rows = buildRows(list, { collapsed: new Set(collapsedIds), hideCompleted: isHiding, template, settings }, others);
     const columns = Math.max(20, e.props.bodyColumns);
     const nesting = mod.nestingBySurface.get(e.surface) ?? { isRefused: !stylesButtonText };
     mod.nestingBySurface.set(e.surface, nesting);
@@ -479,6 +593,79 @@ export const register: Register = (on, options) => {
       const room = Math.max(8, columns - used);
       return label.length > room ? `${label.slice(0, room - 1)}…` : label;
     };
+
+    if ((await read($, view)) === 'files') {
+      const entries = await read($, checklistFiles);
+      const note = await read($, checklistNote);
+      const scanning = await read($, isScanning);
+      // As for Client above: asked by surface, since a missing element draws nothing rather than failing.
+      const Select = (e.surface === 'terminal' || e.surface === 'desktop') && 'Select' in el ? el.Select : undefined;
+
+      /** Shortens a path from the left, so its file name, the part that tells files apart, stays in view. */
+      const fitPath = (path: string, used: number): string => {
+        const room = Math.max(8, columns - used);
+        return path.length > room ? `…${path.slice(path.length - room + 1)}` : path;
+      };
+
+      const drawEntry = (entry: ChecklistEntry, index: number): RenderElement => {
+        const boxKey = `cf-${index}`;
+        const count = `${entry.taskCount} ${entry.taskCount === 1 ? 'task' : 'tasks'}`;
+        const glyph = entry.enabled ? '☑' : '☐';
+        const current = entry.options.find((option) => option.source === entry.source);
+        const shown = (option: { name: string; label: string }): string => `${option.name}  (${option.label})`;
+
+        let picker: RenderElement;
+        if (Select === undefined || entry.options.length < 2) {
+          // One name is no choice, and a surface without Select still says what the group is called.
+          picker = <Text dimColor>{fit(`Name: ${current === undefined ? entry.name : shown(current)}`, NAME_INDENT)}</Text>;
+        } else {
+          picker = (
+            <Select
+              key={`cn-${index}`}
+              label="Name:"
+              options={entry.options.map((option) => ({ value: option.source, label: shown(option) }))}
+              value={entry.source}
+              onSelect={(picked) =>
+                void chooseChecklist($, mod, entry.path, { source: picked as NameSource }, boxKey)
+              }
+            />
+          );
+        }
+
+        return (
+          <Box key={`ce-${index}`} flexDirection="column">
+            <Box columnGap={2}>
+              <Button
+                key={boxKey}
+                plain
+                label={`${glyph} ${fitPath(entry.path, 2 + 2 + count.length)}`}
+                onPress={() => void chooseChecklist($, mod, entry.path, { enabled: !entry.enabled })}
+              />
+              <Text dimColor>{count}</Text>
+            </Box>
+            {/* Padding on the Box, not leading spaces, so a name that wraps keeps the indent (the spike). */}
+            <Box paddingLeft={NAME_INDENT}>{picker}</Box>
+          </Box>
+        );
+      };
+
+      return (
+        <Box flexDirection="column" width={columns}>
+          {/* The same rule as the tree's toolbar: each hotkey is the first letter of its button's label. */}
+          <Box columnGap={2} flexWrap="wrap">
+            <Button key="tasks" plain hotkey="t" label="← Tasks" onPress={() => void update($, view, () => 'tree')} />
+            <Button key="rescan" plain hotkey="r" label="Rescan" onPress={() => void rescan(hostOf($), session)} />
+          </Box>
+          {scanning && <Text dimColor>Scanning…</Text>}
+          {note !== null && <Text dimColor>{fit(note, 0)}</Text>}
+          {failure !== null && <Text dimColor>{failure}</Text>}
+          {!scanning && entries.length === 0 && (
+            <Text dimColor>No Markdown files with checklists found outside the spec folders.</Text>
+          )}
+          {entries.map(drawEntry)}
+        </Box>
+      );
+    }
 
     // A multi-state template gets a control on each task row that opens a picker of every state,
     // in place of the extension's right-click "Set Task State" menu. Two states need no picker.
@@ -607,6 +794,14 @@ export const register: Register = (on, options) => {
         ];
       }
 
+      if (row.kind === 'divider') {
+        return (
+          <Box key={`r-${row.key}`}>
+            <Text dimColor>{fit(row.label, 0)}</Text>
+          </Box>
+        );
+      }
+
       const chevron = row.isCollapsed ? '▸ ' : '▾ ';
       const flag = row.kind === 'heading' && row.isMilestone ? (row.isComplete ? '⚑ ' : '⚐ ') : '';
       const count = row.count === '' ? '' : ` ${row.count}`;
@@ -638,12 +833,15 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column" width={columns}>
+        {/* Each hotkey is the first letter of its button's label, so the keys can be read off the toolbar.
+            A label that flips keeps the key of its first form. */}
         <Box columnGap={2} flexWrap="wrap">
-          <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => void refresh(hostOf($), session)} />
+          {/* Refresh searches for checklist files again too; the search ends in a refresh of its own. */}
+          <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => void rescan(hostOf($), session)} />
           <Button
             key="filter"
             plain
-            hotkey="f"
+            hotkey="h"
             label={isHiding ? 'Show completed' : 'Hide completed'}
             onPress={() => void toggleHideCompleted($, mod)}
           />
@@ -653,15 +851,16 @@ export const register: Register = (on, options) => {
             plain
             hotkey="c"
             label="Collapse all"
-            onPress={() => void setCollapsed($, mod, () => collapsibleIds(list))}
+            onPress={() => void setCollapsed($, mod, () => collapsibleIds(list, others))}
           />
+          <Button key="other-files" plain hotkey="o" label="Other files" onPress={() => void openOtherFiles($, mod)} />
         </Box>
         {failure !== null && <Text dimColor>{failure}</Text>}
         {/* Tasks from somewhere other than the project folder say where they are from. */}
         {from !== null && list.length > 0 && (
           <Text dimColor>{fit(`From ${from.split('/').at(-1) ?? from}, where Claude is working`, 0)}</Text>
         )}
-        {list.length === 0 && failure === null && (
+        {list.length === 0 && others.length === 0 && failure === null && (
           <Text dimColor>
             {`No ${settings.taskFileNames.map((name) => `${settings.specPathPattern}/${name}`).join(' or ')} found in this folder.`}
           </Text>

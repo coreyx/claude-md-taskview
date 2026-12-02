@@ -2,7 +2,7 @@ import type { On, RenderElement } from 'claude-code';
 import { expect, mock, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 
-import { foldersUpward } from './discover';
+import { foldersUpward, specAreaProject } from './discover';
 import { drawPressable, strikeThrough } from './register';
 import type { RowElements } from './register';
 import { readSettings, resolveTaskFileNames } from './settings';
@@ -34,6 +34,8 @@ const PANE = {
 interface Shell {
   /** The session's working directory; the project root when left out. */
   cwd?: string;
+  /** The session's project root, which a shell `cd` does not move; `C:\work` when left out. */
+  root?: string;
   /** Answers a Read check for a path with `/` separators; every path is readable when left out. */
   isReadable?: (path: string) => boolean;
 }
@@ -138,7 +140,7 @@ function world(on: On, files: Record<string, string>, takenCommands: string[] = 
   on('ui.focus', () => ({}));
   on('session.start', (_$, e) => ({ cwd: e.cwd }));
   // The project root, which a shell `cd` does not move. Without it a relative path would be read from this process's folder.
-  on('session.root', () => ({ value: CWD }));
+  on('session.root', () => ({ value: shell.root ?? CWD }));
   // The shell's folder, which a `cd` moves; without it the kit would answer with this process's folder.
   on('session.cwd', () => ({ value: shell.cwd ?? CWD }));
   on('tool.check', (_$, e) => {
@@ -267,6 +269,32 @@ for (const surface of SURFACES) {
     expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('auth (2/3)');
     expect((await ui.find({ key: 'filter' }))?.props).toMatchObject({ label: 'Show completed' });
     expect(disk.store[`view:${CWD}`]).toEqual({ collapsed: [], hideCompleted: true });
+    await ui.unmount();
+  });
+
+  test(`${surface}: each toolbar hotkey is the first letter of its label, and h hides and shows completed tasks`, async ($, on) => {
+    world(on, { [AUTH_PATH]: AUTH });
+    const ui = await start($);
+
+    const hotkeys = Object.fromEntries(
+      await Promise.all(
+        ['refresh', 'filter', 'expand', 'collapse'].map(async (key) => [key, (await ui.find({ key }))?.props.hotkey]),
+      ),
+    );
+    expect(hotkeys).toEqual({ refresh: 'r', filter: 'h', expand: 'e', collapse: 'c' });
+
+    // The harness presses by key, so the hotkey is reached through the one Button that carries it.
+    const onH = (await ui.findAll({ type: 'Button' })).filter((button) => button.props.hotkey === 'h');
+    expect(onH).toHaveLength(1);
+    const key = onH[0]?.key ?? '';
+
+    await ui.press({ key });
+    expect(await ui.find({ key: 't-0-1' })).toBeUndefined();
+    expect((await ui.find({ key }))?.props).toMatchObject({ label: 'Show completed', hotkey: 'h' });
+
+    await ui.press({ key });
+    expect(await ui.find({ key: 't-0-1' })).toBeDefined();
+    expect((await ui.find({ key }))?.props).toMatchObject({ label: 'Hide completed', hotkey: 'h' });
     await ui.unmount();
   });
 
@@ -422,7 +450,8 @@ test('every path is read from the project root, not a working directory a shell 
   await disk.clock.advance(1500);
   await ui.press({ key: 'refresh' });
 
-  const underRoot = (path: string) => path.replace(/\\/g, '/').toLowerCase().startsWith('c:/work/');
+  // The root itself counts: the checklist search lists it.
+  const underRoot = (path: string) => `${path.replace(/\\/g, '/').toLowerCase()}/`.startsWith('c:/work/');
   expect(disk.asked.length).toBeGreaterThan(0);
   expect(disk.asked.filter((path) => !underRoot(path))).toEqual([]);
   expect(disk.writes.map((write) => write.path)).toEqual([AUTH_PATH]);
@@ -468,6 +497,60 @@ test("a project root without specs shows the nearest specs above the shell's fol
   disk.edit(OTHER_PATH, '- [x] Invoices\n- [x] Refunds\n');
   await disk.clock.advance(1500);
   expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('gamma (2/2)');
+  await ui.unmount();
+});
+
+/**
+ * A session whose root is below its project, such as one started or resumed inside `spec/<name>`: the
+ * root has no `spec/*` of its own, and the specs are in a folder above it. The shell walk used to stop
+ * at the root, so the pane found nothing, and went empty as soon as the shell stood in the root.
+ */
+const SPEC_ROOT = 'C:\\other\\spec\\gamma';
+
+// One test for each place the shell can be: `world` registers handlers on `on`, so each needs a test of its own.
+for (const shellAt of [SPEC_ROOT, 'C:\\other', 'C:\\other\\spec\\gamma\\notes']) {
+  test(`a project root below its specs shows the specs above it, with the shell at ${shellAt.replaceAll('\\', '/')}`, async ($, on) => {
+    const disk = world(on, { [OTHER_PATH]: BILLING }, [], { root: SPEC_ROOT, cwd: shellAt });
+    const ui = await openTerminal($);
+
+    expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('gamma (0/2)');
+    expect(disk.checked).toContain(OTHER_PATH);
+    await ui.unmount();
+  });
+}
+
+test('the project above the spec area is named from the folder\'s own path, and only then', () => {
+  expect(specAreaProject('C:\\work\\app\\spec\\auth', 'spec/*')).toBe('C:/work/app');
+  expect(specAreaProject('C:\\work\\app\\spec', 'spec/*')).toBe('C:/work/app');
+  expect(specAreaProject('/work/app/spec/auth/notes', 'spec/*')).toBe('/work/app');
+  // The nearest match wins, whatever the case, and a longer fixed part must match whole.
+  expect(specAreaProject('C:\\work\\Spec\\app\\SPEC\\auth', 'spec/*')).toBe('C:/work/Spec/app');
+  expect(specAreaProject('/w/app/docs/specs/auth', 'docs/specs/*')).toBe('/w/app');
+  expect(specAreaProject('/w/app/specs/auth', 'docs/specs/*')).toBeUndefined();
+  // A folder outside the spec area, a pattern with no fixed part, or a match at the top give nothing.
+  expect(specAreaProject('C:\\work\\app\\packages\\ui', 'spec/*')).toBeUndefined();
+  expect(specAreaProject('C:\\work\\app\\spec\\auth', '*')).toBeUndefined();
+  expect(specAreaProject('/spec/auth', 'spec/*')).toBeUndefined();
+});
+
+test("a project root outside the spec area never borrows the specs of a folder above it", async ($, on) => {
+  const disk = world(on, { [OTHER_PATH]: BILLING }, [], { root: 'C:\\other\\packages\\app', cwd: 'C:\\other\\packages\\app' });
+  const ui = await openTerminal($);
+
+  expect(await ui.find({ key: 'r-g-0' })).toBeUndefined();
+  expect(disk.checked).toEqual([]);
+  await ui.unmount();
+});
+
+test("specs above a project root that Claude may not read outright are not shown", async ($, on) => {
+  world(on, { [OTHER_PATH]: BILLING }, [], {
+    root: SPEC_ROOT,
+    cwd: SPEC_ROOT,
+    isReadable: (path) => !path.startsWith('C:/other/'),
+  });
+  const ui = await openTerminal($);
+
+  expect(await ui.find({ key: 'r-g-0' })).toBeUndefined();
   await ui.unmount();
 });
 
@@ -976,3 +1059,204 @@ test('a build that refuses Text inside a Button gets string-label rows', () => {
   // The label can only be dimmed there: a Button's label takes no strikethrough.
   expect(children[1]?.props).toMatchObject({ key: 't-0-1', label: 'Done task', dimColor: true, plain: true });
 });
+
+// Checklist files outside the spec folders (spec/checklist-file-discovery).
+const LIST = '- [ ] One\n- [x] Two\n';
+const CHECKLIST_FILES = {
+  [AUTH_PATH]: AUTH,
+  'docs/todo.md': LIST,
+  'notes/todo.md': LIST,
+  'README.md': '# Readme\n\n```md\n- [ ] An example\n```\n',
+  'node_modules/x/list.md': LIST,
+  '.github/pull_request_template.md': LIST,
+  'drafts/skip.md': `---\ntasklist: false\n---\n${LIST}`,
+};
+const CHOICES_KEY = 'checklistChoices:c:/work';
+
+/** The labels of the Other files entries' checkboxes, in order. */
+async function entryLabels(ui: { findAll: (query: { type: string }) => Promise<{ key: string | undefined; props: Record<string, unknown> }[]> }) {
+  return (await ui.findAll({ type: 'Button' })).filter((button) => button.key?.startsWith('cf-')).map((button) => button.props.label);
+}
+
+for (const surface of SURFACES) {
+  const start = async ($: Engine) => {
+    await $.session.start({ cwd: CWD, surface, isInteractive: true });
+    return $.ui.mount({ plugin: 'md-taskview', surface, component: 'Pane', requestId: 'md-tasks', props: PANE });
+  };
+
+  test(`${surface}: the Other files screen lists checklist files outside the spec folders and nothing else`, async ($, on) => {
+    world(on, CHECKLIST_FILES);
+    const ui = await start($);
+
+    await ui.press({ key: 'other-files' });
+    expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md', '☐ notes/todo.md']);
+    await ui.press({ key: 'tasks' });
+    expect(await ui.find({ key: 'r-g-0' })).toBeDefined();
+    await ui.unmount();
+  });
+
+  test(`${surface}: names are offered in order, the shared file name left out, the title first`, async ($, on) => {
+    world(on, { ...CHECKLIST_FILES, 'plans/release.md': `---\ntitle: Release\n---\n${LIST}` });
+    const ui = await start($);
+    await ui.press({ key: 'other-files' });
+
+    expect((await ui.find({ key: 'cn-0' }))?.props).toMatchObject({
+      label: 'Name:',
+      value: 'dir-file',
+      options: [
+        { value: 'dir-file', label: 'docs/todo  (folder and file name)' },
+        { value: 'dir', label: 'docs  (folder)' },
+      ],
+    });
+    expect((await ui.find({ key: 'cn-2' }))?.props).toMatchObject({
+      value: 'prop',
+      options: [
+        { value: 'prop', label: 'Release  (title)' },
+        { value: 'file', label: 'release  (file name)' },
+        { value: 'dir-file', label: 'plans/release  (folder and file name)' },
+        { value: 'dir', label: 'plans  (folder)' },
+      ],
+    });
+    await ui.unmount();
+  });
+
+  test(`${surface}: a file switched on joins the tree after the spec groups, under a divider`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    const ui = await start($);
+    await ui.press({ key: 'other-files' });
+    await ui.press({ key: 'cf-0' });
+
+    expect(await entryLabels(ui)).toEqual(['☑ docs/todo.md', '☐ notes/todo.md']);
+    expect(disk.store[CHOICES_KEY]).toEqual({ 'docs/todo.md': { enabled: true } });
+    await ui.press({ key: 'tasks' });
+    expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('auth (2/3)');
+    expect((await ui.find({ key: 'r-other-files' }))?.text).toBe('Other files');
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo (1/2)');
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: with showOtherFilesDivider off there is no divider`,
+    { options: { showOtherFilesDivider: false } },
+    async ($, on) => {
+      const disk = world(on, CHECKLIST_FILES);
+      disk.store[CHOICES_KEY] = { 'docs/todo.md': { enabled: true } };
+      const ui = await start($);
+      expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo');
+      expect(await ui.find({ key: 'r-other-files' })).toBeUndefined();
+      await ui.unmount();
+    },
+  );
+
+  test(`${surface}: picking a name renames the group, and the choices are read back from the store`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    disk.store[CHOICES_KEY] = { 'docs/todo.md': { enabled: true }, 'notes/todo.md': { source: 'file', enabled: 'yes' } };
+    const ui = await start($);
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo');
+
+    await ui.press({ key: 'other-files' });
+    await $.ui.select({ plugin: 'md-taskview', key: 'cn-0', value: 'dir', surface });
+    expect(disk.store[CHOICES_KEY]).toMatchObject({ 'docs/todo.md': { enabled: true, source: 'dir' } });
+    // A saved source no longer offered, and a value of the wrong type, fall back to the defaults.
+    expect((await ui.find({ key: 'cn-1' }))?.props).toMatchObject({ value: 'dir-file' });
+    expect(await entryLabels(ui)).toEqual(['☑ docs/todo.md', '☐ notes/todo.md']);
+
+    await ui.press({ key: 'tasks' });
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs (1/2)');
+    await ui.unmount();
+  });
+
+  test(`${surface}: a tasklist file is on without a press, and stays off once switched off`, async ($, on) => {
+    const disk = world(on, { ...CHECKLIST_FILES, 'plans/new.md': `---\ntasklist: true\n---\n${LIST}` });
+    const ui = await start($);
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('new (1/2)');
+
+    await ui.press({ key: 'other-files' });
+    await ui.press({ key: 'cf-2' });
+    expect(disk.store[CHOICES_KEY]).toEqual({ 'plans/new.md': { enabled: false } });
+    await ui.press({ key: 'rescan' });
+    expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md', '☐ notes/todo.md', '☐ plans/new.md']);
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: with autoEnableTasklistFiles off a tasklist file waits to be switched on`,
+    { options: { autoEnableTasklistFiles: false } },
+    async ($, on) => {
+      world(on, { ...CHECKLIST_FILES, 'plans/new.md': `---\ntasklist: true\n---\n${LIST}` });
+      const ui = await start($);
+      expect(await ui.find({ key: 'r-g-1' })).toBeUndefined();
+      await ui.unmount();
+    },
+  );
+
+  test(`${surface}: pressing a task in an other file writes one character to it`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    disk.store[CHOICES_KEY] = { 'docs/todo.md': { enabled: true } };
+    const ui = await start($);
+
+    await ui.press({ key: 't-1-0' });
+    expect(disk.writes).toEqual([{ path: 'docs/todo.md', text: '- [x] One\n- [x] Two\n' }]);
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('docs/todo (2/2)');
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: the search limit shows as a note`,
+    { options: { checklistScanMaxFiles: 1 } },
+    async ($, on) => {
+      world(on, CHECKLIST_FILES);
+      const ui = await start($);
+      await ui.press({ key: 'other-files' });
+      expect(await ui.find({ type: 'Text', text: 'Stopped after 1 Markdown files' })).toBeDefined();
+      await ui.unmount();
+    },
+  );
+
+  test(`${surface}: a Markdown file Claude writes joins at once, without a rescan`, async ($, on) => {
+    const disk = world(on, CHECKLIST_FILES);
+    on('tool.call', { tool: 'Write' }, (_$, e) => {
+      disk.edit('plans/new.md', String((e as { content?: unknown }).content));
+      return { result: {}, text: 'written' };
+    });
+    const ui = await start($);
+    expect(await ui.find({ key: 'r-g-1' })).toBeUndefined();
+
+    await $.tool.call({ tool: 'Write', file_path: `${CWD}\\plans\\new.md`, content: `---\ntasklist: true\n---\n${LIST}` });
+    expect((await ui.find({ key: 'r-g-1' }))?.text).toContain('new (1/2)');
+    await ui.unmount();
+  });
+
+  test(`${surface}: the toolbars' new hotkeys are the first letters of their labels`, async ($, on) => {
+    world(on, CHECKLIST_FILES);
+    const ui = await start($);
+    expect((await ui.find({ key: 'other-files' }))?.props).toMatchObject({ hotkey: 'o', label: 'Other files' });
+    await ui.press({ key: 'other-files' });
+    expect((await ui.find({ key: 'tasks' }))?.props).toMatchObject({ hotkey: 't', label: '← Tasks' });
+    expect((await ui.find({ key: 'rescan' }))?.props).toMatchObject({ hotkey: 'r', label: 'Rescan' });
+    await ui.unmount();
+  });
+
+  test(
+    `${surface}: git-ignored files are left out, and all are kept with a note when git fails`,
+    { options: { skipGitIgnoredFiles: true } },
+    async ($, on) => {
+      world(on, CHECKLIST_FILES);
+      let fails = false;
+      on('process.run', (_$, e) => {
+        const exitCode = fails ? 128 : e.init?.stdin?.includes('notes/todo.md') ? 0 : 1;
+        const stdout = fails ? '' : 'notes/todo.md\n';
+        return { value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } };
+      });
+      const ui = await start($);
+      await ui.press({ key: 'other-files' });
+      expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md']);
+
+      fails = true;
+      await ui.press({ key: 'rescan' });
+      expect(await entryLabels(ui)).toEqual(['☐ docs/todo.md', '☐ notes/todo.md']);
+      expect(await ui.find({ type: 'Text', text: 'Could not ask git which files are ignored' })).toBeDefined();
+      await ui.unmount();
+    },
+  );
+}

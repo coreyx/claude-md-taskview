@@ -94,6 +94,36 @@
       "title": "Milestone keywords",
       "description": "Comma-separated keywords that mark a heading as a milestone when the heading starts with one (any case, whole word, not plural); a keyword later in the heading does not count. Leave empty for the default: Milestone",
       "default": "Milestone"
+    },
+    "autoEnableTasklistFiles": {
+      "type": "boolean",
+      "title": "Turn on tasklist files",
+      "description": "Show a Markdown file outside the spec folders whose frontmatter has tasklist: true, without it being switched on by hand on the Other files screen. A file switched off there stays off.",
+      "default": true
+    },
+    "checklistScanDepth": {
+      "type": "number",
+      "title": "Checklist search depth",
+      "description": "How many folders deep below the project folder to look for Markdown files with checklists, from 1 to 20.",
+      "default": 6
+    },
+    "checklistScanMaxFiles": {
+      "type": "number",
+      "title": "Checklist search limit",
+      "description": "How many Markdown files to look at when searching for checklists before stopping, from 1 to 20000.",
+      "default": 2000
+    },
+    "skipGitIgnoredFiles": {
+      "type": "boolean",
+      "title": "Skip git-ignored files",
+      "description": "Leave out of the checklist search the files git is told to ignore.",
+      "default": false
+    },
+    "showOtherFilesDivider": {
+      "type": "boolean",
+      "title": "Show Other files divider",
+      "description": "Draw an Other files line between the spec groups and the groups of checklist files from elsewhere.",
+      "default": true
     }
   }
 }
