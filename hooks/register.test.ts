@@ -34,6 +34,8 @@ const PANE = {
 interface Shell {
   /** The session's working directory; the project root when left out. */
   cwd?: string;
+  /** The session's project root, which a shell `cd` does not move; `C:\work` when left out. */
+  root?: string;
   /** Answers a Read check for a path with `/` separators; every path is readable when left out. */
   isReadable?: (path: string) => boolean;
 }
@@ -138,7 +140,7 @@ function world(on: On, files: Record<string, string>, takenCommands: string[] = 
   on('ui.focus', () => ({}));
   on('session.start', (_$, e) => ({ cwd: e.cwd }));
   // The project root, which a shell `cd` does not move. Without it a relative path would be read from this process's folder.
-  on('session.root', () => ({ value: CWD }));
+  on('session.root', () => ({ value: shell.root ?? CWD }));
   // The shell's folder, which a `cd` moves; without it the kit would answer with this process's folder.
   on('session.cwd', () => ({ value: shell.cwd ?? CWD }));
   on('tool.check', (_$, e) => {
@@ -495,6 +497,37 @@ test("a project root without specs shows the nearest specs above the shell's fol
   disk.edit(OTHER_PATH, '- [x] Invoices\n- [x] Refunds\n');
   await disk.clock.advance(1500);
   expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('gamma (2/2)');
+  await ui.unmount();
+});
+
+/**
+ * A session whose root is below its project, such as one started or resumed inside `spec/<name>`: the
+ * root has no `spec/*` of its own, and the specs are in a folder above it. The shell walk used to stop
+ * at the root, so the pane found nothing, and went empty as soon as the shell stood in the root.
+ */
+const SPEC_ROOT = 'C:\\other\\spec\\gamma';
+
+// One test for each place the shell can be: `world` registers handlers on `on`, so each needs a test of its own.
+for (const shellAt of [SPEC_ROOT, 'C:\\other', 'C:\\other\\spec\\gamma\\notes']) {
+  test(`a project root below its specs shows the specs above it, with the shell at ${shellAt.replaceAll('\\', '/')}`, async ($, on) => {
+    const disk = world(on, { [OTHER_PATH]: BILLING }, [], { root: SPEC_ROOT, cwd: shellAt });
+    const ui = await openTerminal($);
+
+    expect((await ui.find({ key: 'r-g-0' }))?.text).toContain('gamma (0/2)');
+    expect(disk.checked).toContain(OTHER_PATH);
+    await ui.unmount();
+  });
+}
+
+test("specs above a project root that Claude may not read outright are not shown", async ($, on) => {
+  world(on, { [OTHER_PATH]: BILLING }, [], {
+    root: SPEC_ROOT,
+    cwd: SPEC_ROOT,
+    isReadable: (path) => !path.startsWith('C:/other/'),
+  });
+  const ui = await openTerminal($);
+
+  expect(await ui.find({ key: 'r-g-0' })).toBeUndefined();
   await ui.unmount();
 });
 

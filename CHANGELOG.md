@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A checkbox inside a file's frontmatter is no longer a task**, in spec files as well.
 - **Breaking: Hide completed answers `h`, not `f`.** Every toolbar hotkey is now the first letter of its button's label: `r` Refresh, `h` Hide completed, `e` Expand all, `c` Collapse all. `f` no longer does anything.
 
+### Fixed
+- **The pane emptied when the shell moved into the session's own folder, in a session whose project folder sits below its specs** (one started or resumed inside `spec/<name>`). Every search for other folders stopped at the project folder, so the `spec/` above it was never reached. The folders above the project folder are now searched last, nearest first, and the read-permission check still applies.
+
 ## [0.7.0] - 2026-10-26
 
 ### Added

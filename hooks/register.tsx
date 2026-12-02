@@ -276,6 +276,11 @@ function hostOf($: EngineInterface): Host {
     },
     shellFolders: () => shellFoldersOf($),
     foldersUpward: async (start) => foldersUpward(start, await rootOf($)),
+    // Walking from the root with no root to stop at lists the root itself first, which was looked in already.
+    rootAncestors: async () => {
+      const root = await rootOf($);
+      return root === undefined ? [] : foldersUpward(root, undefined).slice(1);
+    },
     rememberedFolders: () => rememberedFolders($),
     mayRead: (path) => mayRead($, path),
     setGroups: (parsed) => update($, groups, () => parsed),

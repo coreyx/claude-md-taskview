@@ -49,6 +49,7 @@ The pane looks for spec folders in the session's project folder, where it starte
 1. The folder the shell has moved to.
 2. The folders Claude has read or edited a file in, or added with `/add-dir`, most recent first.
 3. The working folders kept in settings (`permissions.additionalDirectories`).
+4. The folders above the project folder, nearest first. This is for a session started or resumed inside a spec folder, where the project folder is below its own `spec/`.
 
 From each of these it looks in that folder and each one above it, and the nearest with spec folders is that project. The pane shows the first project it finds, and a dim line at the top names it. This covers a session that works on another repository, for example one added with `/add-dir` or a permission grant. By default those tasks are shown only when the session's permissions let Claude read them outright (see `followShellFolder`, `followWorkingFolders` and `requireReadPermission` below).
 
