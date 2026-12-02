@@ -2,7 +2,7 @@ import type { On, RenderElement } from 'claude-code';
 import { expect, mock, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 
-import { foldersUpward } from './discover';
+import { foldersUpward, specAreaProject } from './discover';
 import { drawPressable, strikeThrough } from './register';
 import type { RowElements } from './register';
 import { readSettings, resolveTaskFileNames } from './settings';
@@ -518,6 +518,29 @@ for (const shellAt of [SPEC_ROOT, 'C:\\other', 'C:\\other\\spec\\gamma\\notes'])
     await ui.unmount();
   });
 }
+
+test('the project above the spec area is named from the folder\'s own path, and only then', () => {
+  expect(specAreaProject('C:\\work\\app\\spec\\auth', 'spec/*')).toBe('C:/work/app');
+  expect(specAreaProject('C:\\work\\app\\spec', 'spec/*')).toBe('C:/work/app');
+  expect(specAreaProject('/work/app/spec/auth/notes', 'spec/*')).toBe('/work/app');
+  // The nearest match wins, whatever the case, and a longer fixed part must match whole.
+  expect(specAreaProject('C:\\work\\Spec\\app\\SPEC\\auth', 'spec/*')).toBe('C:/work/Spec/app');
+  expect(specAreaProject('/w/app/docs/specs/auth', 'docs/specs/*')).toBe('/w/app');
+  expect(specAreaProject('/w/app/specs/auth', 'docs/specs/*')).toBeUndefined();
+  // A folder outside the spec area, a pattern with no fixed part, or a match at the top give nothing.
+  expect(specAreaProject('C:\\work\\app\\packages\\ui', 'spec/*')).toBeUndefined();
+  expect(specAreaProject('C:\\work\\app\\spec\\auth', '*')).toBeUndefined();
+  expect(specAreaProject('/spec/auth', 'spec/*')).toBeUndefined();
+});
+
+test("a project root outside the spec area never borrows the specs of a folder above it", async ($, on) => {
+  const disk = world(on, { [OTHER_PATH]: BILLING }, [], { root: 'C:\\other\\packages\\app', cwd: 'C:\\other\\packages\\app' });
+  const ui = await openTerminal($);
+
+  expect(await ui.find({ key: 'r-g-0' })).toBeUndefined();
+  expect(disk.checked).toEqual([]);
+  await ui.unmount();
+});
 
 test("specs above a project root that Claude may not read outright are not shown", async ($, on) => {
   world(on, { [OTHER_PATH]: BILLING }, [], {

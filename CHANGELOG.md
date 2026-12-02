@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking: Hide completed answers `h`, not `f`.** Every toolbar hotkey is now the first letter of its button's label: `r` Refresh, `h` Hide completed, `e` Expand all, `c` Collapse all. `f` no longer does anything.
 
 ### Fixed
-- **The pane emptied after `/cd` into a spec folder, or in a session launched from one.** The session's project folder then has no `spec/*` of its own, and every search for another folder stopped at it, so the `spec/` above it was never reached. The folders above the project folder are now searched last, nearest first, and the pane names where the tasks are from. The read-permission check still applies. A `cd` run by Claude's shell never moved the project folder, so it was not affected.
+- **The pane emptied after `/cd` into a spec folder, or in a session launched from one.** The session's project folder then has no `spec/*` of its own, and every search for another folder stopped at it. The pane now finds the folder above the spec area the project folder sits in (above `spec/` for the default `spec/*`), looking only in that one folder and naming it in the "From" line. It needs no Git repository, a project folder outside the spec area is unaffected, and the read-permission check still applies. A `cd` run by Claude's shell never moved the project folder, so it was not affected.
 
 ## [0.7.0] - 2026-10-26
 

@@ -43,6 +43,38 @@ export function specPatternPrefix(pattern: string): string {
 }
 
 /**
+ * The project a folder inside the spec area belongs to: the folder above the pattern's fixed part, found in
+ * the folder's own path. For `spec/*` and `/work/app/spec/auth` that is `/work/app`.
+ *
+ * A session started or resumed inside a spec folder, or moved there with `/cd`, has a project root with no
+ * `spec/*` of its own. This names the one folder to look in instead, without climbing blindly: a folder whose
+ * path does not pass through the spec area gets nothing, so a project with no specs never borrows those of
+ * a folder above it, and no Git repository is needed.
+ *
+ * @param folder The session's project root, absolute.
+ * @param pattern The spec path pattern, such as `spec/*` or `docs/specs/*`.
+ * @returns The folder above the nearest match of the pattern's fixed part, with `/` separators; undefined when the folder is not inside the spec area, or the pattern has no fixed part.
+ */
+export function specAreaProject(folder: string, pattern: string): string | undefined {
+  const fixed = specPatternPrefix(pattern)
+    .split('/')
+    .filter((segment) => segment !== '')
+    .map((segment) => segment.toLowerCase());
+  if (fixed.length === 0) return undefined;
+
+  const parts = normalize(folder).split('/');
+  const lower = parts.map((part) => part.toLowerCase());
+  // Nearest match first, and never at index 0, which is the drive or the top of the file system.
+  for (let start = parts.length - fixed.length; start >= 1; start--) {
+    if (fixed.every((segment, offset) => lower[start + offset] === segment)) {
+      const project = parts.slice(0, start).join('/');
+      return project === '' ? undefined : project;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Finds every task file in the spec folders: each of the configured names, in
  * each folder.
  *

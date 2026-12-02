@@ -23,11 +23,11 @@ export interface Host extends Disk {
   /** A folder and those above it up to the project root, nearest first (see `foldersUpward`). */
   foldersUpward: (start: string) => Promise<string[]>;
   /**
-   * The folders above the project root, nearest first, up to the top of the drive. For a session whose root
-   * is below its project (started or resumed inside `spec/<name>`), where no walk from the shell can pass
-   * the root.
+   * The folder above the spec area the project root sits in, or undefined (see `specAreaProject`). For a
+   * session whose root is below its project (started or resumed inside `spec/<name>`, or moved there by `/cd`),
+   * where no walk from the shell can pass the root.
    */
-  rootAncestors: () => Promise<string[]>;
+  projectAboveSpecs: (pattern: string) => Promise<string | undefined>;
   /** The working folders the settings keep for every session (`permissions.additionalDirectories`), absolute. */
   rememberedFolders: () => Promise<string[]>;
   /** Whether the session's permissions let Claude read a file outright, without asking anyone. */
@@ -160,9 +160,9 @@ export async function loadTemplate(host: Host, session: Session): Promise<void> 
  * preference: the shell's folder, then the folders Claude worked in this
  * session (most recent first), then those the settings keep.
  *
- * The folders above the root come last. A root with no specs of its own may sit below its project, as in a
- * session started inside `spec/<name>`, and every other walk stops at the root and so cannot reach them.
- * The permission check still applies, so a folder the session may not read is not shown.
+ * The project above the spec area comes last. A root inside the spec area, as in a session started inside
+ * `spec/<name>`, has no specs of its own, and every other walk stops at the root and so cannot reach that
+ * project. The permission check still applies, so a folder the session may not read is not shown.
  */
 async function walksFrom(host: Host, session: Session): Promise<string[][]> {
   const { settings } = session;
@@ -173,7 +173,8 @@ async function walksFrom(host: Host, session: Session): Promise<string[][]> {
       walks.push(await host.foldersUpward(start));
     }
   }
-  walks.push(await host.rootAncestors());
+  const project = await host.projectAboveSpecs(settings.specPathPattern);
+  if (project !== undefined) walks.push([project]);
   return walks;
 }
 

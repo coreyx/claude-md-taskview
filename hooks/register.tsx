@@ -7,7 +7,7 @@ import type { SpecGroup, TaskNode } from '../core/types';
 import type { ChecklistEntry as ContractChecklistEntry, NameSource as ContractNameSource, SpecGroup as ContractSpecGroup } from '../types';
 import { NAME_SOURCES } from './checklists';
 import type { ChecklistEntry, NameSource, SavedChoice } from './checklists';
-import { foldersUpward, pathKey } from './discover';
+import { foldersUpward, pathKey, specAreaProject } from './discover';
 import { buildRows, collapsibleIds, findTask, stateGlyph } from './rows';
 import type { Row, TaskRow } from './rows';
 import { readSettings } from './settings';
@@ -276,10 +276,9 @@ function hostOf($: EngineInterface): Host {
     },
     shellFolders: () => shellFoldersOf($),
     foldersUpward: async (start) => foldersUpward(start, await rootOf($)),
-    // Walking from the root with no root to stop at lists the root itself first, which was looked in already.
-    rootAncestors: async () => {
+    projectAboveSpecs: async (pattern) => {
       const root = await rootOf($);
-      return root === undefined ? [] : foldersUpward(root, undefined).slice(1);
+      return root === undefined ? undefined : specAreaProject(root, pattern);
     },
     rememberedFolders: () => rememberedFolders($),
     mayRead: (path) => mayRead($, path),
